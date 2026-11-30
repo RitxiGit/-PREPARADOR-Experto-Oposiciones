@@ -1,0 +1,58 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile, chosen specialty, and full state backup",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "specialty": { "type": "string" },
+        "stateJson": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["userId", "stateJson", "updatedAt"]
+    },
+    "FileMetadata": {
+      "title": "FileMetadata",
+      "description": "Metadata for files uploaded by a user",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "size": { "type": "number" },
+        "type": { "type": "string" },
+        "totalChunks": { "type": "number" },
+        "topicId": { "type": "string" },
+        "uploadedAt": { "type": "string" },
+        "userId": { "type": "string" }
+      },
+      "required": ["id", "name", "size", "totalChunks", "uploadedAt", "userId"]
+    },
+    "FileChunk": {
+      "title": "FileChunk",
+      "description": "Data chunk of an uploaded file stored in base64",
+      "type": "object",
+      "properties": {
+        "index": { "type": "number" },
+        "data": { "type": "string" },
+        "fileId": { "type": "string" }
+      },
+      "required": ["index", "data", "fileId"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profile and entire workspace topic state"
+    },
+    "/users/{userId}/files/{fileId}": {
+      "schema": "FileMetadata",
+      "description": "Metadata for each uploaded PDF file owned by user"
+    },
+    "/users/{userId}/files/{fileId}/chunks/{chunkId}": {
+      "schema": "FileChunk",
+      "description": "Indexed data chunks for large binary documents"
+    }
+  }
+}

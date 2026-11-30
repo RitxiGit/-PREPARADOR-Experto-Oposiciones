@@ -1,0 +1,623 @@
+import React, { useMemo, useRef, useState } from 'react';
+import { ArrowRight, ChevronRight, FileText, TrendingUp, UploadCloud, X } from 'lucide-react';
+import { SPECIALTIES } from '../data/initialData';
+import type { NormativaItem, SpecialtyId, TopicItem, TribunalConfig } from '../types';
+import {
+  buildProbabilityCurveRows,
+  calculateAtLeastOneProbability,
+  computeSweetSpot,
+} from '../utils/probability';
+import { deletePdfBlob, savePdfBlob } from '../utils/pdfStorage';
+import { InfoButton } from './InfoButton';
+
+interface ScreenDiagnosticProps {
+  tribunal: TribunalConfig;
+  normativa: NormativaItem[];
+  topics: TopicItem[];
+  reviewSessionsCount: number;
+  streakDays: number;
+  userName: string | null;
+  onUpdateTribunal: (patch: Partial<TribunalConfig>) => void;
+  onChangeSpecialty?: (specialtyId: SpecialtyId) => void;
+  onToggleNormativa: (id: string) => void;
+  onNextScreen: () => void;
+  onGoToDashboard: () => void;
+}
+
+export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
+  tribunal,
+  normativa,
+  topics,
+  reviewSessionsCount,
+  streakDays,
+  userName,
+  onUpdateTribunal,
+  onChangeSpecialty,
+  onToggleNormativa,
+  onNextScreen,
+  onGoToDashboard,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+
+  const sweetSpot = computeSweetSpot(tribunal.totalTopics, tribunal.ballsDrawn);
+  const currentTargetProb = calculateAtLeastOneProbability(
+    tribunal.totalTopics,
+    tribunal.targetTopics,
+    tribunal.ballsDrawn
+  );
+  const curveRows = buildProbabilityCurveRows(
+    tribunal.totalTopics,
+    tribunal.ballsDrawn,
+    tribunal.targetTopics
+  );
+
+  const verifiedCount = normativa.filter((item) => item.verified).length;
+
+  const progressStats = useMemo(() => {
+    const selected = topics.filter((t) => t.selected);
+    const ready = selected.filter((t) => t.status === 'ready');
+    const drafting = selected.filter((t) => t.status === 'drafting');
+    const blocksCount = new Set(selected.map((t) => t.block).filter(Boolean)).size;
+    const goalPct =
+      tribunal.targetTopics > 0
+        ? Math.min(100, Math.round((ready.length / tribunal.targetTopics) * 100))
+        : 0;
+    const actualProb = calculateAtLeastOneProbability(
+      tribunal.totalTopics,
+      ready.length,
+      tribunal.ballsDrawn
+    );
+    return {
+      selectedCount: selected.length,
+      readyCount: ready.length,
+      draftingCount: drafting.length,
+      blocksCount,
+      goalPct,
+      actualProb,
+    };
+  }, [topics, tribunal.targetTopics, tribunal.totalTopics, tribunal.ballsDrawn]);
+
+  const handleSpecialtyChange = (specialtyId: SpecialtyId) => {
+    if (onChangeSpecialty) {
+      onChangeSpecialty(specialtyId);
+      return;
+    }
+    const spec = SPECIALTIES.find((s) => s.id === specialtyId);
+    const nextTotal = spec?.defaultTotalTopics ?? 72;
+    const nextSweet = computeSweetSpot(nextTotal, tribunal.ballsDrawn).sweetTopics;
+    onUpdateTribunal({
+      specialty: specialtyId,
+      totalTopics: nextTotal,
+      targetTopics: nextSweet,
+    });
+  };
+
+  const handleProcessFile = async (file: File) => {
+    const sizeKb = Math.max(1, Math.round(file.size / 1024));
+    const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
+      await savePdfBlob('master-guide', file);
+    }
+
+    let extracted: string[] = [];
+    try {
+      const rawText = await file.slice(0, 120000).text();
+      const lines = rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length >= 8 && l.length <= 120 && /[a-zA-ZáéíóúñÁÉÍÓÚÑ]{4,}/.test(l));
+
+      const topicMatches = lines.filter((l) =>
+        /^(tema|bloque|unidad|\d+[.)\-:\s])/i.test(l)
+      );
+      extracted = (topicMatches.length > 0 ? topicMatches : lines)
+        .filter((l) => !l.includes('%PDF') && !l.includes('obj') && !l.includes('endobj'))
+        .slice(0, 4);
+    } catch {
+      extracted = [];
+    }
+
+    if (extracted.length === 0) {
+      extracted = [
+        `Temario detectado: "${file.name.replace(/\.[^.]+$/, '')}"`,
+        `Alineación automática con ${tribunal.totalTopics} temas oficiales y normativa CFN`,
+      ];
+    }
+
+    onUpdateTribunal({
+      uploadedGuideName: file.name,
+      uploadedGuideSize: sizeLabel,
+      extractedEpigraphs: extracted,
+    });
+  };
+
+  const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      void handleProcessFile(file);
+    }
+    e.target.value = '';
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragging(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file) {
+      void handleProcessFile(file);
+    }
+  };
+
+  return (
+    <section className="space-y-4">
+      <div className="border-b border-slate-200 pb-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-mono font-bold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded">
+            FASE 1
+          </span>
+          <h1 className="text-lg font-bold text-ink">
+            Diagnóstico Estratégico y Auditoría de Temario
+          </h1>
+          <InfoButton guideKey="probability" />
+        </div>
+        <p className="text-xs text-inkMuted mt-0.5">
+          Analiza tus probabilidades exactas ante el tribunal en Navarra y alinea tu normativa autonómica.
+        </p>
+      </div>
+
+      {/* Resumen de Progreso en la Pantalla Inicial */}
+      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <TrendingUp className="w-4 h-4 text-salvia shrink-0" />
+            <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
+              {userName ? `Progreso actual de ${userName}` : 'Progreso actual de tu preparación'}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onGoToDashboard}
+            className="text-xs font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap"
+          >
+            <span>Ir al Dashboard de temas</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
+              Temas Listos / Meta
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
+              <span className="text-lg font-black text-salvia">{progressStats.readyCount}</span>
+              <span className="text-[11px] text-inkMuted">/ {tribunal.targetTopics} meta</span>
+            </div>
+            <div className="w-full bg-slate-200/70 rounded-full h-1.5 mt-1.5 overflow-hidden">
+              <div
+                className="bg-salvia h-full rounded-full transition-all duration-300"
+                style={{ width: `${progressStats.goalPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
+              Probabilidad Real Hoy
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
+              <span className="text-lg font-black text-slateBlue">{progressStats.actualProb}%</span>
+              <span className="text-[11px] text-inkMuted">de {currentTargetProb}%</span>
+            </div>
+            <p className="text-[10px] text-inkMuted mt-1">
+              {progressStats.draftingCount} en redacción · {progressStats.selectedCount} elegidos
+            </p>
+          </div>
+
+          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
+              Bloques Cubiertos
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
+              <span className="text-lg font-black text-ink">{progressStats.blocksCount}</span>
+              <span className="text-[11px] text-inkMuted">bloques</span>
+            </div>
+            <p className="text-[10px] text-inkMuted mt-1">
+              {verifiedCount}/{normativa.length} leyes forales marcadas
+            </p>
+          </div>
+
+          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
+              Constancia y Repaso
+            </span>
+            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
+              <span className="text-lg font-black text-ink">{reviewSessionsCount}</span>
+              <span className="text-[11px] text-inkMuted">sesiones</span>
+            </div>
+            <p className="text-[10px] text-salvia font-semibold mt-1">
+              Racha actual: {streakDays} días
+            </p>
+          </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+        {/* Formulario Compacto + Drag & Drop */}
+        <div className="md:col-span-5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+          <h2 className="text-xs font-bold uppercase tracking-wider text-inkMuted">
+            Parámetros del Tribunal
+          </h2>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label
+                htmlFor="diag-specialty"
+                className="block text-[11px] font-semibold text-ink mb-1"
+              >
+                Especialidad
+              </label>
+              <select
+                id="diag-specialty"
+                value={tribunal.specialty}
+                onChange={(e) => handleSpecialtyChange(e.target.value as SpecialtyId)}
+                className="w-full text-xs bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
+              >
+                {SPECIALTIES.map((spec) => (
+                  <option key={spec.id} value={spec.id}>
+                    {spec.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="diag-total-topics"
+                className="block text-[11px] font-semibold text-ink mb-1"
+              >
+                Total Temas Oficial
+              </label>
+              <input
+                id="diag-total-topics"
+                type="number"
+                min={10}
+                max={120}
+                value={tribunal.totalTopics}
+                onChange={(e) => {
+                  const val = Math.max(10, Math.min(120, Number(e.target.value) || 72));
+                  onUpdateTribunal({
+                    totalTopics: val,
+                    targetTopics: Math.min(tribunal.targetTopics, val),
+                  });
+                }}
+                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label
+                htmlFor="diag-balls"
+                className="block text-[11px] font-semibold text-ink mb-1"
+              >
+                Bolas en Sorteo
+              </label>
+              <select
+                id="diag-balls"
+                value={tribunal.ballsDrawn}
+                onChange={(e) =>
+                  onUpdateTribunal({ ballsDrawn: Number(e.target.value) as 3 | 4 | 5 })
+                }
+                className="w-full text-xs font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
+              >
+                <option value={5}>5 bolas (≥ 51 temas)</option>
+                <option value={4}>4 bolas (26–50 temas)</option>
+                <option value={3}>3 bolas (≤ 25 temas)</option>
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="diag-target"
+                className="block text-[11px] font-semibold text-ink mb-1"
+              >
+                Meta de Temas
+              </label>
+              <input
+                id="diag-target"
+                type="number"
+                min={1}
+                max={tribunal.totalTopics}
+                value={tribunal.targetTopics}
+                onChange={(e) => {
+                  const val = Math.max(
+                    1,
+                    Math.min(tribunal.totalTopics, Number(e.target.value) || 1)
+                  );
+                  onUpdateTribunal({ targetTopics: val });
+                }}
+                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
+              />
+            </div>
+          </div>
+
+          {/* Drag and Drop PDF Temario */}
+          <div>
+            <div className="flex items-center gap-1.5 mb-1">
+              <span className="block text-[11px] font-semibold text-ink">
+                Cargar Guía / Temario Propio (PDF o TXT)
+              </span>
+              <InfoButton guideKey="pdfOfficial" />
+            </div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".pdf,.txt,.md"
+              onChange={handleFileInputChange}
+              className="hidden"
+            />
+
+            {!tribunal.uploadedGuideName ? (
+              <div
+                role="button"
+                tabIndex={0}
+                onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setIsDragging(true);
+                }}
+                onDragLeave={() => setIsDragging(false)}
+                onDrop={handleDrop}
+                className={`border-2 border-dashed rounded-lg p-3.5 text-center cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue ${
+                  isDragging
+                    ? 'border-slateBlue bg-slateBlueLight/40'
+                    : 'border-slate-300 hover:border-slateBlue bg-paper'
+                }`}
+              >
+                <UploadCloud className="w-6 h-6 mx-auto text-slateBlue/75 mb-1" />
+                <p className="text-xs font-medium text-ink">
+                  Arrastra tu PDF o{' '}
+                  <span className="text-slateBlue underline font-semibold">explora</span>
+                </p>
+                <p className="text-[10px] text-inkMuted mt-0.5">
+                  Detección automática de epígrafes y fuentes
+                </p>
+              </div>
+            ) : (
+              <div className="border border-salvia/30 bg-salviaLight/25 rounded-lg p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <FileText className="w-4 h-4 text-salvia shrink-0" />
+                    <span className="text-xs font-semibold text-ink truncate">
+                      {tribunal.uploadedGuideName}
+                    </span>
+                    <span className="text-[10px] font-mono text-inkMuted shrink-0">
+                      ({tribunal.uploadedGuideSize})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void deletePdfBlob('master-guide');
+                      onUpdateTribunal({
+                        uploadedGuideName: null,
+                        uploadedGuideSize: null,
+                        extractedEpigraphs: [],
+                      });
+                    }}
+                    className="p-1 rounded hover:bg-white text-inkMuted hover:text-ink"
+                    aria-label="Eliminar archivo cargado"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                {tribunal.extractedEpigraphs.length > 0 && (
+                  <ul className="text-[10px] text-inkMuted space-y-0.5 pl-1 font-mono">
+                    {tribunal.extractedEpigraphs.map((ep, idx) => (
+                      <li key={idx} className="truncate">
+                        • {ep}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Panel de Resultados & Punto Dulce */}
+        <div className="md:col-span-7 space-y-3">
+          {/* Tarjeta Destacada "Punto Dulce" */}
+          <div className="bg-gradient-to-br from-slateBlueLight to-emerald-50/60 p-4 rounded-xl border border-slateBlue/20 shadow-xs">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-salvia bg-salviaLight px-2.5 py-0.5 rounded-full border border-salvia/30">
+                    RECOMENDACIÓN ÓPTIMA
+                  </span>
+                  {tribunal.targetTopics !== sweetSpot.sweetTopics && (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateTribunal({ targetTopics: sweetSpot.sweetTopics })}
+                      className="text-[11px] font-semibold text-slateBlue underline hover:text-blue-900"
+                    >
+                      Aplicar {sweetSpot.sweetTopics} temas
+                    </button>
+                  )}
+                </div>
+                <h3 className="text-base font-bold text-ink mt-1.5">
+                  Punto Dulce: {sweetSpot.sweetTopics} temas para {sweetSpot.sweetProbability}% de éxito
+                </h3>
+                <p className="text-xs text-inkMuted mt-1 leading-relaxed">
+                  {sweetSpot.extraGainText}
+                </p>
+              </div>
+              <div className="text-right pl-2 shrink-0">
+                <div className="text-2xl font-black font-mono tabular-nums text-slateBlue">
+                  {currentTargetProb}%
+                </div>
+                <span className="text-[10px] uppercase font-bold text-inkMuted block">
+                  Meta ({tribunal.targetTopics} t.)
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 bg-white/80 rounded-full h-2 overflow-hidden border border-slate-200">
+              <div
+                className="bg-salvia h-full rounded-full transition-all duration-300"
+                style={{ width: `${Math.min(100, currentTargetProb)}%` }}
+              />
+            </div>
+          </div>
+
+          {/* Tabla Compacta de Probabilidades */}
+          <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+            <div className="flex items-center justify-between mb-2">
+              <h4 className="text-xs font-bold text-ink">
+                Curva de Probabilidad de Bola (Hipergeométrica)
+              </h4>
+              <span className="text-[10px] font-mono text-inkMuted">Fórmula Oficial BOE/BON</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 text-inkMuted text-[11px]">
+                    <th className="py-1.5 px-2">Temas estudiados</th>
+                    <th className="py-1.5 px-2 text-center">Prob. al menos 1</th>
+                    <th className="py-1.5 px-2 text-center">Seguridad</th>
+                    <th className="py-1.5 px-2 text-right">Riesgo Quedar Fuera</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 font-mono tabular-nums text-[11px]">
+                  {curveRows.map((row) => {
+                    const isSweet = row.isSweetSpot;
+                    const badgeClass =
+                      row.securityLabel === 'Insuficiente'
+                        ? 'bg-red-100 text-red-700'
+                        : row.securityLabel === 'Aceptable'
+                          ? 'bg-amberLight text-amberAlert'
+                          : row.securityLabel === 'Óptimo'
+                            ? 'bg-salvia text-white'
+                            : 'bg-slate-100 text-slate-700';
+
+                    return (
+                      <tr
+                        key={row.topics}
+                        onClick={() => onUpdateTribunal({ targetTopics: row.topics })}
+                        className={`cursor-pointer transition-colors ${
+                          isSweet
+                            ? 'bg-salviaLight/50 font-bold text-salvia'
+                            : 'text-slate-600 hover:bg-paper'
+                        }`}
+                      >
+                        <td className="py-2 px-2">
+                          <div className="flex items-center gap-1.5">
+                            <span>
+                              {isSweet ? `★ ${row.topics} temas` : `${row.topics} temas`}
+                            </span>
+                            {isSweet && (
+                              <span className="text-[9px] bg-salvia text-white px-1.5 py-0.5 rounded font-sans font-bold">
+                                META
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td
+                          className={`py-2 px-2 text-center ${
+                            isSweet ? 'text-sm font-extrabold' : 'font-semibold'
+                          }`}
+                        >
+                          {row.probability}%
+                        </td>
+                        <td className="py-2 px-2 text-center">
+                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${badgeClass}`}>
+                            {row.securityLabel}
+                          </span>
+                        </td>
+                        <td
+                          className={`py-2 px-2 text-right ${
+                            row.securityLabel === 'Insuficiente'
+                              ? 'text-red-600'
+                              : row.securityLabel === 'Aceptable'
+                                ? 'text-amber-700'
+                                : isSweet
+                                  ? 'font-bold'
+                                  : 'text-slate-500'
+                          }`}
+                        >
+                          {row.risk}%
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Checklist de Normativa Esencial de Navarra */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
+        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+          <div className="flex items-center gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
+              Checklist de Normativa Autonómica de Navarra (Vigente 2024/2025)
+            </h3>
+            <InfoButton guideKey="navarraNormativa" />
+          </div>
+          <span className="text-[11px] font-semibold text-salvia font-mono tabular-nums">
+            {verifiedCount} de {normativa.length} verificadas
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+          {normativa.map((item) => (
+            <label
+              key={item.id}
+              className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+                item.verified
+                  ? 'border-salvia/30 bg-salviaLight/20'
+                  : 'border-dashed border-slate-300 hover:bg-slate-50'
+              }`}
+            >
+              <input
+                type="checkbox"
+                checked={item.verified}
+                onChange={() => onToggleNormativa(item.id)}
+                className="mt-0.5 accent-salvia rounded w-4 h-4 shrink-0"
+              />
+              <div>
+                <p className={`text-ink ${item.verified ? 'font-bold' : 'font-semibold'}`}>
+                  {item.title}
+                </p>
+                <p className="text-[11px] text-inkMuted mt-0.5">{item.description}</p>
+              </div>
+            </label>
+          ))}
+        </div>
+
+        <div className="mt-3.5 flex justify-end">
+          <button
+            type="button"
+            onClick={onNextScreen}
+            className="px-4 py-2 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
+          >
+            <span>Confirmar Selección y Pasar al Planificador</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+};

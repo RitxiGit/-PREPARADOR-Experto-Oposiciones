@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpoNavarra Studio - Wireframes Interactivos</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&display=swap" rel="stylesheet">
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            paper: '#FAF9F6',
+            paperDark: '#F4F2EB',
+            ink: '#1E293B',
+            inkMuted: '#64748B',
+            inkLight: '#94A3B8',
+            slateBlue: '#1E3A8A',
+            slateBlueLight: '#EEF2FF',
+            salvia: '#15803D',
+            salviaLight: '#DCFCE7',
+            amberAlert: '#D97706',
+            amberLight: '#FEF3C7',
+          },
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'sans-serif'],
+            mono: ['"JetBrains Mono"', 'monospace'],
+            serif: ['"Newsreader"', 'serif'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #FAF9F6;
+      color: #1E293B;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 4px;
+      height: 4px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 4px;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col antialiased selection:bg-slateBlueLight selection:text-slateBlue">
+
+  <!-- BARRA DE NAVEGACIÓN Y SELECTOR DE VISTAS (STICKY TOP) -->
+  <header class="sticky top-0 z-50 bg-[#FAF9F6]/95 backdrop-blur border-b border-slate-200 shadow-xs">
+    <div class="max-w-4xl mx-auto px-4 py-2.5">
+      <!-- Fila superior: Logo y Badge Sin Login -->
+      <div class="flex items-center justify-between gap-2 mb-2">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-lg bg-slateBlue flex items-center justify-center text-white font-bold text-sm shadow-xs">
+            ON
+          </div>
+          <div>
+            <div class="flex items-center gap-1.5">
+              <span class="font-bold text-base tracking-tight text-ink">OpoNavarra</span>
+              <span class="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-inkMuted">Studio</span>
+            </div>
+            <p class="text-[11px] text-inkMuted leading-none">Secundaria y FP · Cuaderno de Rendimiento</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-1 text-[11px] font-medium text-salvia bg-salviaLight/80 px-2 py-0.5 rounded-full border border-salvia/20">
+          <svg class="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+          <span>100% Local / Sin Login</span>
+        </div>
+      </div>
+
+      <!-- Selector de 5 Pantallas Clave (Scroll horizontal táctil) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scroll text-xs font-semibold">
+        <button onclick="switchTab(1)" id="tab-btn-1" class="tab-button whitespace-nowrap px-3 py-1.5 rounded-md transition-all bg-slateBlue text-white shadow-xs">
+          1. Diagnóstico
+        </button>
+        <button onclick="switchTab(2)" id="tab-btn-2" class="tab-button whitespace-nowrap px-3 py-1.5 rounded-md transition-all bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60">
+          2. Planificador
+        </button>
+        <button onclick="switchTab(3)" id="tab-btn-3" class="tab-button whitespace-nowrap px-3 py-1.5 rounded-md transition-all bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60">
+          3. Dashboard
+        </button>
+        <button onclick="switchTab(4)" id="tab-btn-4" class="tab-button whitespace-nowrap px-3 py-1.5 rounded-md transition-all bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60">
+          4. Espacio Tema
+        </button>
+        <button onclick="switchTab(5)" id="tab-btn-5" class="tab-button whitespace-nowrap px-3 py-1.5 rounded-md transition-all bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60">
+          5. Folio en Blanco
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL RESPONSIVE -->
+  <main class="flex-1 max-w-4xl w-full mx-auto p-4 pb-16">
+
+    <!-- ========================================== -->
+    <!-- PANTALLA 1: DIAGNÓSTICO (FASE 1) -->
+    <!-- ========================================== -->
+    <section id="screen-1" class="screen-view space-y-4">
+      <div class="border-b border-slate-200 pb-3">
+        <div class="flex items-center gap-2">
+          <span class="text-xs font-mono font-bold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded">FASE 1</span>
+          <h1 class="text-lg font-bold text-ink">Diagnóstico Estratégico y Auditoría de Temario</h1>
+        </div>
+        <p class="text-xs text-inkMuted mt-0.5">Analiza tus probabilidades exactas ante el tribunal en Navarra y alinea tu normativa autonómica.</p>
+      </div>
+
+      <!-- Formulario Compacto + Drag & Drop -->
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-3">
+        <div class="md:col-span-5 bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs space-y-3">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-inkMuted">Parámetros del Tribunal</h2>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-ink mb-1">Especialidad</label>
+              <select class="w-full text-xs bg-paper border border-slate-300 rounded-md p-1.5 focus:outline-slateBlue">
+                <option>Geografía e Historia (Sec.)</option>
+                <option>Lengua Castellana y Lit.</option>
+                <option>Matemáticas</option>
+                <option>F.O.L. (Formación Profesional)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-ink mb-1">Total Temas Oficial</label>
+              <input type="number" value="72" class="w-full text-xs font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold">
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] font-semibold text-ink mb-1">Bolas en Sorteo</label>
+              <select class="w-full text-xs font-mono bg-paper border border-slate-300 rounded-md p-1.5">
+                <option>5 bolas (≥ 51 temas)</option>
+                <option>4 bolas</option>
+                <option>3 bolas</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold text-ink mb-1">Meta de Temas</label>
+              <input type="number" value="28" class="w-full text-xs font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue">
+            </div>
+          </div>
+
+          <!-- Drag and Drop PDF Temario -->
+          <div>
+            <label class="block text-[11px] font-semibold text-ink mb-1">Cargar Guía / Temario Propio (PDF)</label>
+            <div class="border-2 border-dashed border-slate-300 hover:border-slateBlue bg-paper rounded-lg p-3 text-center cursor-pointer transition">
+              <svg class="w-6 h-6 mx-auto text-slateBlue/70 mb-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"/></svg>
+              <p class="text-xs font-medium text-ink">Arrastra tu PDF o <span class="text-slateBlue underline font-semibold">explora</span></p>
+              <p class="text-[10px] text-inkMuted mt-0.5">Detección automática de epígrafes y fuentes</p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Panel de Resultados & Punto Dulce -->
+        <div class="md:col-span-7 space-y-3">
+          <!-- Tarjeta Destacada "Punto Dulce" -->
+          <div class="bg-gradient-to-br from-slateBlueLight to-emerald-50/60 p-4 rounded-xl border border-slateBlue/20 shadow-xs relative overflow-hidden">
+            <div class="flex items-start justify-between">
+              <div>
+                <span class="inline-flex items-center gap-1 text-[11px] font-bold text-salvia bg-salviaLight px-2 py-0.5 rounded-full border border-salvia/30">
+                  <span class="w-1.5 h-1.5 rounded-full bg-salvia animate-pulse"></span>
+                  RECOMENDACIÓN ÓPTIMA
+                </span>
+                <h3 class="text-base font-bold text-ink mt-1.5">Punto Dulce: 28 temas para 91.2% de éxito</h3>
+                <p class="text-xs text-inkMuted mt-1">Con 5 bolas extraídas de 72, preparar más de 32 temas solo incrementa un +3% la probabilidad pero duplica la carga de repaso.</p>
+              </div>
+              <div class="text-right pl-2">
+                <div class="text-2xl font-black font-mono text-slateBlue">91.2%</div>
+                <span class="text-[10px] uppercase font-bold text-inkMuted">Probabilidad</span>
+              </div>
+            </div>
+            <!-- Mini barra progreso del ratio esfuerzo/retorno -->
+            <div class="mt-3 bg-white/80 rounded-full h-2 overflow-hidden border border-slate-200">
+              <div class="bg-salvia h-full rounded-full" style="width: 91.2%"></div>
+            </div>
+          </div>
+
+          <!-- Tabla Compacta de Probabilidades -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
+            <div class="flex items-center justify-between mb-2">
+              <h4 class="text-xs font-bold text-ink">Curva de Probabilidad de Bola (Hipergeométrica)</h4>
+              <span class="text-[10px] font-mono text-inkMuted">Fórmula Oficial BOE/BON</span>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-left text-xs">
+                <thead>
+                  <tr class="border-b border-slate-200 text-inkMuted text-[11px]">
+                    <th class="py-1 px-2">Temas estudiados</th>
+                    <th class="py-1 px-2 text-center">Prob. al menos 1</th>
+                    <th class="py-1 px-2 text-center">Seguridad</th>
+                    <th class="py-1 px-2 text-right">Riesgo Quedar Fuera</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 font-mono text-[11px]">
+                  <tr class="text-slate-500">
+                    <td class="py-1.5 px-2">15 temas</td>
+                    <td class="py-1.5 px-2 text-center font-semibold">68.4%</td>
+                    <td class="py-1.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded bg-red-100 text-red-700 text-[10px]">Insuficiente</span></td>
+                    <td class="py-1.5 px-2 text-right text-red-600">31.6%</td>
+                  </tr>
+                  <tr class="text-slate-700">
+                    <td class="py-1.5 px-2">22 temas</td>
+                    <td class="py-1.5 px-2 text-center font-semibold">82.7%</td>
+                    <td class="py-1.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded bg-amberLight text-amberAlert text-[10px]">Aceptable</span></td>
+                    <td class="py-1.5 px-2 text-right text-amber-700">17.3%</td>
+                  </tr>
+                  <tr class="bg-salviaLight/50 font-bold text-salvia">
+                    <td class="py-1.5 px-2 flex items-center gap-1">
+                      <span>★ 28 temas</span>
+                      <span class="text-[9px] bg-salvia text-white px-1 rounded font-sans">DULCE</span>
+                    </td>
+                    <td class="py-1.5 px-2 text-center text-sm font-extrabold">91.2%</td>
+                    <td class="py-1.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded bg-salvia text-white text-[10px]">Óptimo</span></td>
+                    <td class="py-1.5 px-2 text-right font-bold">8.8%</td>
+                  </tr>
+                  <tr class="text-slate-600">
+                    <td class="py-1.5 px-2">35 temas</td>
+                    <td class="py-1.5 px-2 text-center font-semibold">96.5%</td>
+                    <td class="py-1.5 px-2 text-center"><span class="px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 text-[10px]">Sobrecarga</span></td>
+                    <td class="py-1.5 px-2 text-right text-slate-500">3.5%</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Checklist de Normativa Esencial de Navarra -->
+      <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-2">
+            <span class="w-2 h-2 rounded-full bg-slateBlue"></span>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-ink">Checklist de Normativa Autonómica de Navarra (Vigente 2024/2025)</h3>
+          </div>
+          <span class="text-[11px] font-semibold text-salvia">3 de 5 verificadas</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-salvia/30 bg-salviaLight/20 cursor-pointer">
+            <input type="checkbox" checked class="mt-0.5 accent-salvia rounded">
+            <div>
+              <p class="font-bold text-ink">Decreto Foral 67/2022 (Currículo Secundaria)</p>
+              <p class="text-[11px] text-inkMuted">Estructura competencial, descriptores operativos y situaciones de aprendizaje en la CFN.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-salvia/30 bg-salviaLight/20 cursor-pointer">
+            <input type="checkbox" checked class="mt-0.5 accent-salvia rounded">
+            <div>
+              <p class="font-bold text-ink">Orden Foral 64/2022 (Evaluación en Navarra)</p>
+              <p class="text-[11px] text-inkMuted">Criterios de calificación continua, medidas de refuerzo y promoción.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-salvia/30 bg-salviaLight/20 cursor-pointer">
+            <input type="checkbox" checked class="mt-0.5 accent-salvia rounded">
+            <div>
+              <p class="font-bold text-ink">Decreto Foral 72/2021 (Atención a la Diversidad)</p>
+              <p class="text-[11px] text-inkMuted">DUA, CREENA y protocolos específicos de inclusión en centros forales.</p>
+            </div>
+          </label>
+          <label class="flex items-start gap-2.5 p-2 rounded-lg border border-dashed border-slate-300 hover:bg-slate-50 cursor-pointer">
+            <input type="checkbox" class="mt-0.5 accent-slateBlue rounded">
+            <div>
+              <p class="font-semibold text-ink">Instrucciones de Inicio de Curso 2024-2025</p>
+              <p class="text-[11px] text-inkMuted">Ratios, digitalización docente (Educa Navarra) y plan de contingencia.</p>
+            </div>
+          </label>
+        </div>
+        <div class="mt-3 flex justify-end">
+          <button onclick="switchTab(2)" class="px-4 py-1.5 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition">
+            <span>Confirmar Selección y Pasar al Planificador</span>
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- PANTALLA 2: PLANIFICADOR (FASE 2) -->
+    <!-- ========================================== -->
+    <section id="screen-2" class="screen-view hidden space-y-4">
+      <div class="border-b border-slate-200 pb-3 flex items-center justify-between">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-bold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded">FASE 2</span>
+            <h1 class="text-lg font-bold text-ink">Planificador Estratégico y Sinergias "2x1"</h1>
+          </div>
+          <p class="text-xs text-inkMuted mt-0.5">Selección de temas con conexiones directas, vinculación foral y tandas de repaso espaciado.</p>
+        </div>
+        <div class="text-right">
+          <span class="text-xs font-mono font-bold bg-salviaLight text-salvia px-2.5 py-1 rounded-full border border-salvia/30">
+            28 / 28 temas asignados
+          </span>
+        </div>
+      </div>
+
+      <!-- Selector de Temas con Etiquetas de Sinergia "2x1" -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <h2 class="text-xs font-bold uppercase tracking-wider text-inkMuted">Bloques Temáticos con Potencial Sinergia</h2>
+          <div class="flex items-center gap-2 text-xs">
+            <span class="flex items-center gap-1 text-[11px] text-inkMuted">
+              <span class="w-2.5 h-2.5 rounded bg-emerald-100 border border-salvia inline-block"></span> Sinergia 2x1 (Base común)
+            </span>
+            <span class="flex items-center gap-1 text-[11px] text-inkMuted">
+              <span class="w-2.5 h-2.5 rounded bg-slateBlueLight border border-slateBlue inline-block"></span> Clave Navarra
+            </span>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+          <!-- Card Tema 1 -->
+          <div class="border-2 border-salvia rounded-lg p-2.5 bg-salviaLight/10 relative">
+            <div class="flex items-start justify-between gap-1 mb-1">
+              <span class="font-mono text-xs font-black text-slateBlue">TEMA 04</span>
+              <span class="text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-emerald-600 text-white">Sinergia 2x1</span>
+            </div>
+            <p class="text-xs font-semibold text-ink leading-snug">El relieve peninsular y sus unidades morfoestructurales</p>
+            <p class="text-[11px] text-inkMuted mt-1">Conecta 100% con Tema 05 (Clima) y Tema 06 (Hidrografía).</p>
+            <div class="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
+              <span class="text-salvia font-bold flex items-center gap-1">✓ Seleccionado</span>
+              <span class="font-mono text-inkMuted">Tanda 1</span>
+            </div>
+          </div>
+
+          <!-- Card Tema 2 -->
+          <div class="border-2 border-salvia rounded-lg p-2.5 bg-salviaLight/10 relative">
+            <div class="flex items-start justify-between gap-1 mb-1">
+              <span class="font-mono text-xs font-black text-slateBlue">TEMA 05</span>
+              <span class="text-[10px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-emerald-600 text-white">Sinergia 2x1</span>
+            </div>
+            <p class="text-xs font-semibold text-ink leading-snug">Los climas de España y su diversidad biogeográfica</p>
+            <p class="text-[11px] text-inkMuted mt-1">Aprovecha la misma introducción y conclusión del Tema 04.</p>
+            <div class="mt-2 pt-2 border-t border-slate-200/80 flex items-center justify-between text-[11px]">
+              <span class="text-salvia font-bold flex items-center gap-1">✓ Seleccionado</span>
+              <span class="font-mono text-inkMuted">Tanda 1</span>
+            </div>
+          </div>
+
+          <!-- Card Tema 3 -->
+          <div class="border border-slate-200 rounded-lg p-2.5 bg-paper hover:border-slate-300">
+            <div class="flex items-start justify-between gap-1 mb-1">
+              <span class="font-mono text-xs font-bold text-ink">TEMA 36</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slateBlueLight text-slateBlue">Navarra Específico</span>
+            </div>
+            <p class="text-xs font-semibold text-ink leading-snug">El Reino de Navarra en la Edad Media: instituciones y fueros</p>
+            <p class="text-[11px] text-inkMuted mt-1">Alta probabilidad de valoración positiva por tribunal local.</p>
+            <div class="mt-2 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
+              <span class="text-salvia font-bold flex items-center gap-1">✓ Seleccionado</span>
+              <span class="font-mono text-inkMuted">Tanda 2</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tabla Mapa Temario - Normativa Navarra -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
+        <h3 class="text-xs font-bold uppercase tracking-wider text-inkMuted mb-2">Matriz de Conexión: Temario ↔ Normativa Foral</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left text-xs">
+            <thead>
+              <tr class="bg-paper border-b border-slate-200 text-inkMuted font-semibold text-[11px]">
+                <th class="py-2 px-2.5">Tema</th>
+                <th class="py-2 px-2.5">Bloque / Especialidad</th>
+                <th class="py-2 px-2.5">Normativa Foral Aplicable</th>
+                <th class="py-2 px-2.5">Aplicación Práctica / Aula Navarra</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 text-[11px]">
+              <tr>
+                <td class="py-2 px-2.5 font-mono font-bold text-slateBlue">Tema 04 & 05</td>
+                <td class="py-2 px-2.5">Geografía Física</td>
+                <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px]">DF 67/2022 · Saberes Criterio 2.1</span></td>
+                <td class="py-2 px-2.5 text-inkMuted">Salida de campo Bardenas Reales / Pirineo Navarro (ODS 15).</td>
+              </tr>
+              <tr>
+                <td class="py-2 px-2.5 font-mono font-bold text-slateBlue">Tema 36</td>
+                <td class="py-2 px-2.5">Historia Foral</td>
+                <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px]">LORAFNA 1982 + Ley Foral 2/2018</span></td>
+                <td class="py-2 px-2.5 text-inkMuted">Trabajo por proyectos: Las Cortes de Olite y el pactismo foral.</td>
+              </tr>
+              <tr>
+                <td class="py-2 px-2.5 font-mono font-bold text-slateBlue">Tema 52</td>
+                <td class="py-2 px-2.5">Geografía Humana</td>
+                <td class="py-2 px-2.5"><span class="px-1.5 py-0.5 rounded bg-slate-100 font-mono text-[10px]">DF 72/2021 (Inclusión y Entorno)</span></td>
+                <td class="py-2 px-2.5 text-inkMuted">Evolución demográfica comarcas de Navarra (Ribera vs Pirineos).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Cronograma Visual por Tandas e Hitos de Repaso -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 class="text-xs font-bold uppercase tracking-wider text-inkMuted">Cronograma por Tandas y Curva del Olvido</h3>
+          <span class="text-[11px] font-mono font-semibold text-slateBlue">Tanda 1 (Semanas 1-4) · En Curso</span>
+        </div>
+
+        <div class="space-y-3">
+          <!-- Tanda 1 -->
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span class="text-ink flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-salvia"></span>
+                Tanda 1: 7 Temas Base (Geografía Física y España)
+              </span>
+              <span class="font-mono text-salvia font-bold">100% Redactados · Hito de Repaso Activado</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-3 relative overflow-hidden flex">
+              <div class="bg-salvia h-full w-[70%]" title="Listos"></div>
+              <div class="bg-emerald-300 h-full w-[30%]" title="En Repaso"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-inkMuted mt-1 font-mono">
+              <span>R1: +24h (Superado)</span>
+              <span>R2: +7 días (Superado)</span>
+              <span class="text-slateBlue font-bold">★ R3: Folio en Blanco (Hoy)</span>
+              <span>R4: +30 días</span>
+            </div>
+          </div>
+
+          <!-- Tanda 2 -->
+          <div>
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span class="text-ink flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-slateBlue"></span>
+                Tanda 2: 7 Temas Sinergia (Historia Moderna e Instituciones Navarra)
+              </span>
+              <span class="font-mono text-slateBlue font-bold">4 de 7 Temas</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-3 relative overflow-hidden flex">
+              <div class="bg-slateBlue h-full w-[55%]"></div>
+            </div>
+            <div class="flex justify-between text-[10px] text-inkMuted mt-1 font-mono">
+              <span>Semanas 5 a 8</span>
+              <span>Inicio simulacro acumulado: 14 temas</span>
+            </div>
+          </div>
+
+          <!-- Tandas Futuras -->
+          <div class="opacity-60">
+            <div class="flex justify-between text-xs font-semibold mb-1">
+              <span class="text-ink flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-slate-300"></span>
+                Tanda 3 & 4: Arte, Historia Contemporánea y Didáctica Foral
+              </span>
+              <span class="font-mono text-inkMuted">14 Temas Pendientes</span>
+            </div>
+            <div class="w-full bg-slate-100 rounded-full h-2"></div>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center pt-2 border-t border-slate-100">
+          <button onclick="switchTab(1)" class="text-xs text-inkMuted hover:text-ink font-semibold">← Volver a Diagnóstico</button>
+          <button onclick="switchTab(3)" class="px-4 py-1.5 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition">
+            <span>Ir al Centro de Mando (Dashboard)</span>
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- PANTALLA 3: DASHBOARD / CENTRO DE MANDO -->
+    <!-- ========================================== -->
+    <section id="screen-3" class="screen-view hidden space-y-4">
+      <!-- Banner Prioritario: Reto de Folio en Blanco sobre el último tema -->
+      <div class="bg-gradient-to-r from-slateBlue to-blue-950 text-white rounded-xl p-4 shadow-md relative overflow-hidden">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 relative z-10">
+          <div class="space-y-1">
+            <div class="flex items-center gap-2">
+              <span class="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amberAlert text-white uppercase tracking-wider">
+                Prioridad Hoy · Repaso R3
+              </span>
+              <span class="text-xs text-slate-300">Hace 7 días del último estudio</span>
+            </div>
+            <h2 class="text-base font-bold tracking-tight">Reto Activo: Folio en Blanco sobre "Tema 04 - Relieve Peninsular"</h2>
+            <p class="text-xs text-slate-300 max-w-xl">
+              Comprueba cuánta estructura eres capaz de evocar sin mirar apuntes durante 30 minutos. Métrica clave de consolidación.
+            </p>
+          </div>
+          <button onclick="switchTab(5)" class="whitespace-nowrap px-4 py-2.5 bg-amberAlert hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span>Iniciar Reto Cronometrado</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 4 Tarjetas de Contadores Clave -->
+      <div class="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <!-- Tarjeta 1: Temas Elegidos -->
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">Temas Elegidos</span>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono text-ink">28</span>
+            <span class="text-xs font-mono text-inkMuted">/ 72</span>
+          </div>
+          <p class="text-[11px] text-salvia font-semibold mt-1">Punto Dulce fijado</p>
+        </div>
+
+        <!-- Tarjeta 2: Temas Listos -->
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">Temas Listos (Redactados)</span>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono text-salvia">11</span>
+            <span class="text-xs font-mono text-inkMuted">/ 28</span>
+          </div>
+          <div class="w-full bg-slate-100 rounded-full h-1.5 mt-2">
+            <div class="bg-salvia h-full rounded-full" style="width: 39%"></div>
+          </div>
+        </div>
+
+        <!-- Tarjeta 3: Probabilidad Bola -->
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">Probabilidad de Bola</span>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono text-slateBlue">58.3%</span>
+            <span class="text-[10px] text-inkMuted font-mono">actual</span>
+          </div>
+          <p class="text-[11px] text-inkMuted mt-1">Objetivo final: <strong class="text-salvia font-mono">91.2%</strong></p>
+        </div>
+
+        <!-- Tarjeta 4: Sesiones de Repaso -->
+        <div class="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
+          <span class="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">Sesiones Repaso</span>
+          <div class="flex items-baseline gap-2">
+            <span class="text-2xl font-black font-mono text-ink">19</span>
+            <span class="text-xs text-salvia font-semibold">↑ 4 esta semana</span>
+          </div>
+          <p class="text-[11px] text-inkMuted mt-1">Racha: 6 días seguidos</p>
+        </div>
+      </div>
+
+      <!-- Cuadrícula de Carpetas por Tema -->
+      <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-ink">Cuadrícula de Carpetas y Estado de Temas</h3>
+            <p class="text-[11px] text-inkMuted">Haz clic en cualquier tema para abrir su Espacio de Trabajo con división de paneles.</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <input type="text" placeholder="Filtrar por número o palabra..." class="text-xs bg-paper border border-slate-200 rounded-md px-2.5 py-1 focus:outline-slateBlue">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+          <!-- Carpeta Tema 04 (Activo / Listo) -->
+          <div onclick="switchTab(4)" class="group border-2 border-slateBlue/40 hover:border-slateBlue bg-paper rounded-xl p-3.5 cursor-pointer transition shadow-xs hover:shadow-sm">
+            <div class="flex items-start justify-between">
+              <div class="w-8 h-8 rounded-lg bg-slateBlueLight text-slateBlue flex items-center justify-center font-mono font-bold text-xs">
+                04
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-salviaLight text-salvia border border-salvia/30">
+                Listo (100%)
+              </span>
+            </div>
+            <h4 class="text-xs font-bold text-ink mt-2 group-hover:text-slateBlue transition">El relieve peninsular y sus unidades</h4>
+            <p class="text-[11px] text-inkMuted mt-0.5">2 carillas · 742 palabras · 2 esquemas mnemotécnicos</p>
+            <div class="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
+              <span class="text-inkMuted text-[10px] font-mono">Modif: ayer</span>
+              <span class="font-semibold text-slateBlue group-hover:underline flex items-center gap-1">
+                Abrir editor →
+              </span>
+            </div>
+          </div>
+
+          <!-- Carpeta Tema 05 (En Redacción) -->
+          <div onclick="switchTab(4)" class="group border border-slate-200 hover:border-slateBlue bg-paper rounded-xl p-3.5 cursor-pointer transition shadow-xs">
+            <div class="flex items-start justify-between">
+              <div class="w-8 h-8 rounded-lg bg-amberLight text-amberAlert flex items-center justify-center font-mono font-bold text-xs">
+                05
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amberLight text-amberAlert border border-amber-300">
+                Redactando (60%)
+              </span>
+            </div>
+            <h4 class="text-xs font-bold text-ink mt-2 group-hover:text-slateBlue transition">Diversidad climática y vegetal en España</h4>
+            <p class="text-[11px] text-inkMuted mt-0.5">Sinergia con T04 · Conexión clima de Navarra</p>
+            <div class="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
+              <span class="text-inkMuted text-[10px] font-mono">Modif: hoy</span>
+              <span class="font-semibold text-slateBlue group-hover:underline flex items-center gap-1">Continuar →</span>
+            </div>
+          </div>
+
+          <!-- Carpeta Tema 36 (Listo) -->
+          <div onclick="switchTab(4)" class="group border border-slate-200 hover:border-slateBlue bg-paper rounded-xl p-3.5 cursor-pointer transition shadow-xs">
+            <div class="flex items-start justify-between">
+              <div class="w-8 h-8 rounded-lg bg-slateBlueLight text-slateBlue flex items-center justify-center font-mono font-bold text-xs">
+                36
+              </div>
+              <span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-salviaLight text-salvia border border-salvia/30">
+                Listo (100%)
+              </span>
+            </div>
+            <h4 class="text-xs font-bold text-ink mt-2 group-hover:text-slateBlue transition">Navarra medieval: Cortes y Fueros</h4>
+            <p class="text-[11px] text-inkMuted mt-0.5">DF 67/2022 y fuentes primarias incluidas</p>
+            <div class="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between text-[11px]">
+              <span class="text-inkMuted text-[10px] font-mono">Modif: 3 días</span>
+              <span class="font-semibold text-slateBlue group-hover:underline flex items-center gap-1">Revisar →</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- PANTALLA 4: ESPACIO DE TRABAJO DEL TEMA -->
+    <!-- ========================================== -->
+    <section id="screen-4" class="screen-view hidden space-y-3">
+      <!-- Barra Superior de Herramientas del Tema -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-2">
+          <button onclick="switchTab(3)" class="p-1.5 rounded-lg hover:bg-slate-100 text-inkMuted">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
+          </button>
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-xs font-bold bg-slateBlue text-white px-1.5 py-0.2 rounded">TEMA 04</span>
+              <h2 class="text-sm font-bold text-ink">El relieve peninsular y sus unidades morfoestructurales</h2>
+            </div>
+            <p class="text-[11px] text-inkMuted">Especialidad Geografía e Historia · Secundaria</p>
+          </div>
+        </div>
+
+        <!-- Botones de Acción (IA y Descargas) -->
+        <div class="flex items-center gap-1.5 flex-wrap text-xs">
+          <!-- Asistente IA Opositor -->
+          <button class="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition">
+            <svg class="w-3.5 h-3.5 text-slateBlue" fill="currentColor" viewBox="0 0 20 20"><path d="M13 10V3L4 14h7v7l9-11h-7z"/></svg>
+            <span>Feedback IA Navarra</span>
+          </button>
+          <button class="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition">
+            <span>Sugerir Mnemotecnia</span>
+          </button>
+          <!-- Descargas -->
+          <div class="h-4 w-px bg-slate-300 mx-1"></div>
+          <button class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink font-semibold flex items-center gap-1 transition">
+            <svg class="w-3.5 h-3.5 text-red-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"/></svg>
+            <span>PDF (2 caras)</span>
+          </button>
+          <button class="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink font-semibold flex items-center gap-1 transition">
+            <svg class="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+            <span>Word (.docx)</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- VISTA DIVIDIDA (2 COLUMNAS) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3">
+        <!-- PANEL IZQUIERDO: Referencia (PDFs y Normativa Vinculada) -->
+        <div class="lg:col-span-4 space-y-3">
+          <!-- Visor / Referencia de Normativa Foral Vinculada -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-slateBlue flex items-center gap-1">
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                Normativa Foral Vinculada
+              </span>
+              <span class="text-[10px] font-mono text-salvia font-bold">2 Citas Listas</span>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-paper border border-slate-200 text-xs space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-ink">Decreto Foral 67/2022</span>
+                <button class="text-[10px] text-slateBlue font-semibold hover:underline">Copiar Cita</button>
+              </div>
+              <p class="text-[11px] text-inkMuted italic">
+                "Artículo 8: Situaciones de aprendizaje vinculadas al análisis del entorno geográfico y paisajístico propio de la Comunidad Foral."
+              </p>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-paper border border-slate-200 text-xs space-y-1">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-ink">Ley Foral 14/2020</span>
+                <button class="text-[10px] text-slateBlue font-semibold hover:underline">Copiar Cita</button>
+              </div>
+              <p class="text-[11px] text-inkMuted italic">
+                "Cambio climático y transición ecológica en el marco territorial de Navarra (Bardenas y Pirineos)."
+              </p>
+            </div>
+          </div>
+
+          <!-- Documentos PDF de Apoyo y Fuentes -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2">
+            <div class="flex items-center justify-between">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-inkMuted">Fuentes & PDF Temario Oficial</span>
+              <span class="text-[10px] text-slateBlue font-semibold cursor-pointer">+ Añadir PDF</span>
+            </div>
+
+            <div class="space-y-1.5 text-xs">
+              <div class="flex items-center justify-between p-2 rounded-lg bg-paperDark border border-slate-200">
+                <span class="truncate font-medium text-ink">IGN_Geografia_Fisica_Espana.pdf</span>
+                <span class="text-[10px] font-mono text-inkMuted">Pág 42-58</span>
+              </div>
+              <div class="flex items-center justify-between p-2 rounded-lg bg-paperDark border border-slate-200">
+                <span class="truncate font-medium text-ink">Guia_Didactica_Geografia_CFN.pdf</span>
+                <span class="text-[10px] font-mono text-inkMuted">Pág 12</span>
+              </div>
+            </div>
+
+            <div class="mt-2 text-[11px] bg-salviaLight/50 p-2 rounded text-salvia font-medium">
+              💡 <strong>Tip Tribunal:</strong> Cita siempre la transición geomorfológica desde la Depresión del Ebro hasta el Pirineo axil navarro.
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL DERECHO: Editor Estructurado en 4 Cajas -->
+        <div class="lg:col-span-8 space-y-3">
+          <!-- Barra de Progreso de Palabras (Meta: 750 palabras para 2 caras) -->
+          <div class="bg-white p-3 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between gap-4">
+            <div class="flex-1">
+              <div class="flex justify-between text-xs mb-1">
+                <span class="font-bold text-ink">Extensión Total: <span class="font-mono text-salvia">718 palabras</span></span>
+                <span class="font-mono text-inkMuted text-[11px]">Objetivo: 750 palabras (2 caras de examen a mano)</span>
+              </div>
+              <div class="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div class="bg-salvia h-full rounded-full transition-all" style="width: 95.7%"></div>
+              </div>
+            </div>
+            <div class="text-right">
+              <span class="text-xs font-bold text-salvia bg-salviaLight px-2 py-1 rounded-md border border-salvia/30 font-mono">
+                95.7% ÓPTIMO
+              </span>
+            </div>
+          </div>
+
+          <!-- Caja 1: Introducción Fija Reutilizable -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slateBlue uppercase tracking-wider flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-slateBlue"></span>
+                Caja 1: Introducción Fija (Reutilizable en Bloque Geografía)
+              </span>
+              <span class="text-[10px] font-mono text-inkMuted">112 palabras</span>
+            </div>
+            <textarea class="w-full text-xs font-serif leading-relaxed bg-paper border border-slate-200 rounded-lg p-2.5 text-ink focus:outline-slateBlue resize-none" rows="3">
+El análisis del espacio geográfico peninsular constituye el soporte físico ineludible sobre el que se articulan las actividades humanas y la vertebración territorial. En el marco de la Comunidad Foral de Navarra y la legislación educativa vigente (DF 67/2022), el estudio de las morfoestructuras permite comprender la singularidad bioclásica y los desequilibrios espaciales actuales.</textarea>
+          </div>
+
+          <!-- Caja 2: Desarrollo 2 Caras con epígrafes -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-ink uppercase tracking-wider flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-salvia"></span>
+                Caja 2: Desarrollo Modular (2 Caras de Folio · Epígrafes Clave)
+              </span>
+              <span class="text-[10px] font-mono text-salvia font-bold">504 / 520 palabras</span>
+            </div>
+            <textarea class="w-full text-xs font-serif leading-relaxed bg-paper border border-slate-200 rounded-lg p-2.5 text-ink focus:outline-salvia resize-none" rows="7">
+1. EVOLUCIÓN GEOLÓGICA Y LITOLOGÍA PENINSULAR
+El zócalo herciniano paleozoico actúa como armazón central. Las orogenias alpina y herciniana determinaron las tres áreas litológicas: silícea, caliza y arcillosa.
+
+2. LAS GRANDES UNIDADES MORFOESTRUCTURALES
+- La Meseta Central y sus rebordes montañosos (Sistema Central, Montes de Toledo, Cordillera Cantábrica y Sierra Morena).
+- Las cordilleras alpinas exteriores: Pirineos y Sistemas Béticos. En los Pirineos destaca la transición hacia los Valles Pirenaicos navarros (Roncal, Salazar).
+- Las depresiones terciarias: Ebro y Guadalquivir. La Ribera tudelana como ejemplo de modelado erosivo miocénico.</textarea>
+          </div>
+
+          <!-- Caja 3: Conclusión Fija con Proyección Didáctica Foral -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-slateBlue uppercase tracking-wider flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-slateBlue"></span>
+                Caja 3: Conclusión Fija + Trasposición Didáctica en Navarra
+              </span>
+              <span class="text-[10px] font-mono text-inkMuted">102 palabras</span>
+            </div>
+            <textarea class="w-full text-xs font-serif leading-relaxed bg-paper border border-slate-200 rounded-lg p-2.5 text-ink focus:outline-slateBlue resize-none" rows="3">
+En conclusión, el relieve no es un escenario estático, sino un recurso y condicionante directo para la sostenibilidad territorial. En el aula de ESO en Navarra, este tema se concreta en una Situación de Aprendizaje interdisciplinar orientada al análisis cartográfico con GIS de la cuenca de Pamplona y el Parque Natural de Urbasa-Andía.</textarea>
+          </div>
+
+          <!-- Caja 4: Mnemotecnias y Esquemas de Pizarra -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-1.5">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-amberAlert uppercase tracking-wider flex items-center gap-1.5">
+                <span class="w-2 h-2 rounded-full bg-amberAlert"></span>
+                Caja 4: Reglas Mnemotécnicas y Esquema Mental de Emergencia
+              </span>
+              <span class="text-[10px] font-mono text-amber-700 bg-amberLight px-1.5 py-0.5 rounded font-bold">Para Retención Rápida</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              <div class="p-2 rounded bg-amberLight/30 border border-amberAlert/30">
+                <span class="font-bold text-ink">Acrónimo Rebordes Meseta: <strong class="text-amberAlert font-mono">"G-C-I-M"</strong></span>
+                <p class="text-[11px] text-inkMuted mt-0.5">Galaico-leonés, Cantábrica, Ibérico, Morena (orden geográfico de Norte a Sur).</p>
+              </div>
+              <div class="p-2 rounded bg-amberLight/30 border border-amberAlert/30">
+                <span class="font-bold text-ink">Tríada Litológica Navarra:</span>
+                <p class="text-[11px] text-inkMuted mt-0.5">Silíceo (Macizo de Cinco Villas) → Calizo (Sierras prepirenaicas) → Arcilloso (Ribera Ebro).</p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ========================================== -->
+    <!-- PANTALLA 5: MODO FOLIO EN BLANCO -->
+    <!-- ========================================== -->
+    <section id="screen-5" class="screen-view hidden space-y-4">
+      <!-- Barra Superior Minimalista de Concentración -->
+      <div class="bg-white rounded-xl border border-slate-200 p-3 shadow-xs flex items-center justify-between">
+        <div class="flex items-center gap-2">
+          <span class="w-3 h-3 rounded-full bg-amberAlert animate-ping"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-ink">Modo Reto: Folio en Blanco (Evocación Activa)</span>
+          <span class="text-xs text-inkMuted hidden sm:inline">| Tema 04: Relieve Peninsular</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <!-- Temporizador Grande y Preciso -->
+          <div class="flex items-center gap-1.5 bg-paperDark border border-slate-300 px-3 py-1 rounded-lg">
+            <svg class="w-4 h-4 text-slateBlue" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+            <span id="timer-display" class="font-mono text-base font-extrabold text-slateBlue tracking-widest">24:18</span>
+          </div>
+          <!-- Botón de Concluir y Comparar -->
+          <button onclick="toggleCorrectionMode()" id="finish-drill-btn" class="px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition">
+            Finalizar y Comparar
+          </button>
+        </div>
+      </div>
+
+      <!-- ESTADO 1: LIENZO LIMPIO DE ESCRITURA CON APUNTES BLOQUEADOS -->
+      <div id="writing-mode-view" class="space-y-3">
+        <!-- Banner de Apuntes Bloqueados -->
+        <div class="bg-slate-100 border border-slate-300 rounded-lg px-3 py-2 flex items-center justify-between text-xs text-inkMuted">
+          <div class="flex items-center gap-2">
+            <svg class="w-4 h-4 text-slate-500" fill="currentColor" viewBox="0 0 20 20"><path fill-rule="evenodd" d="M5 9V7a5 5 0 0110 0v2a2 2 0 012 2v5a2 2 0 01-2 2H5a2 2 0 01-2-2v-5a2 2 0 012-2zm8-2v2H7V7a3 3 0 016 0z" clip-rule="evenodd"/></svg>
+            <span><strong>Apuntes y notas bloqueados:</strong> Confía únicamente en tu memoria de trabajo. El esfuerzo de recuperación consolida la huella neuronal.</span>
+          </div>
+          <span class="font-mono text-[11px] text-ink font-semibold">184 palabras escritas</span>
+        </div>
+
+        <!-- Lienzo de Escritura Limpio y Confortable -->
+        <div class="bg-white rounded-2xl border border-slate-300 shadow-sm p-5 md:p-8 min-h-[420px] focus-within:border-slateBlue focus-within:ring-2 focus-within:ring-slateBlue/10 transition">
+          <div class="max-w-2xl mx-auto space-y-4">
+            <input type="text" value="Tema 04: El relieve peninsular y sus unidades morfoestructurales" class="w-full text-base font-bold text-ink border-b border-transparent focus:border-slate-300 focus:outline-none pb-1 font-serif">
+            <textarea placeholder="Escribe aquí tu esquema o redacción directa desde la memoria sin consultar nada:
+1. ¿Cuál era la introducción fija?
+2. Epígrafes principales (litología, orogenias, unidades)...
+3. Elementos forales de Navarra...
+4. Conclusión y aplicación en el aula..." class="w-full h-80 text-sm font-serif leading-relaxed text-ink bg-transparent focus:outline-none resize-none placeholder:text-slate-400">
+INTRODUCCIÓN:
+El relieve español como base territorial. Marco en Navarra con el Decreto Foral 67/2022.
+
+1. FORMACIÓN GEOLÓGICA:
+Zócalo paleozoico herciniano roto en bloques. Orogenia alpina crea los Pirineos y Sistemas Béticos. Tres áreas:
+- Silícea: granito en el oeste peninsular y macizo de Cinco Villas en Navarra.
+- Caliza: calizas en forma de Z invertida y prepirineo navarro.
+- Arcillosa: cuencas sedimentarias y Ribera de Navarra (Tudela).
+
+2. UNIDADES MORFOESTRUCTURALES:
+- Meseta Central interior dividida por Sistema Central y Montes de Toledo.
+- Rebordes montañosos: Macizo Galaico, Cordillera Cantábrica, Sistema Ibérico y Sierra Morena.
+- Cordilleras exteriores: Pirineos (eje axil y prepirineo) y Béticas.
+- Depresiones: Ebro y Guadalquivir.</textarea>
+          </div>
+        </div>
+      </div>
+
+      <!-- ESTADO 2: VISTA COMPARATIVA POSTERIOR (LADO A LADO) -->
+      <div id="correction-mode-view" class="hidden space-y-3">
+        <div class="bg-salviaLight border border-salvia/30 rounded-xl p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 class="text-xs font-bold text-salvia uppercase tracking-wider flex items-center gap-1.5">
+              <span>✓</span> Ejercicio Concluido · Diagnóstico Comparativo Lado a Lado
+            </h3>
+            <p class="text-xs text-inkMuted mt-0.5">Compara lo que evocaste de memoria (izquierda) frente al tema maestro redactado (derecha).</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-mono font-bold px-2 py-1 rounded bg-white text-slateBlue border border-slate-200">
+              Índice de Retención: 84%
+            </span>
+            <button onclick="toggleCorrectionMode()" class="text-xs text-slateBlue hover:underline font-semibold">
+              Volver a editar
+            </button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <!-- Columna Izquierda: Lo que evocaste -->
+          <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-bold text-ink uppercase tracking-wider">Tu Evocación Libre (Memoria)</span>
+              <span class="text-[10px] font-mono text-inkMuted">184 palabras</span>
+            </div>
+            <div class="text-xs font-serif leading-relaxed text-ink space-y-2 bg-paper p-3 rounded-lg border border-slate-200 min-h-[300px]">
+              <p class="font-bold text-slateBlue">INTRODUCCIÓN:</p>
+              <p>Mencionaste el soporte territorial y citaste correctamente el <strong>DF 67/2022</strong>.</p>
+              <p class="font-bold text-slateBlue mt-2">EPÍGRAFES:</p>
+              <p>Identificaste las tres litologías (silícea, caliza, arcillosa) y sus reflejos en Navarra (Cinco Villas, Prepirineo, Ribera).</p>
+              <p class="bg-amberLight/50 p-1.5 rounded text-amber-800 text-[11px]">
+                ⚠️ <strong>Olvido detectado:</strong> Te faltó detallar las subunidades de las Béticas (Penibética y Subbética) y la conclusión con Situación de Aprendizaje.
+              </p>
+            </div>
+          </div>
+
+          <!-- Columna Derecha: Tema Maestro Original -->
+          <div class="bg-white rounded-xl border-2 border-salvia/40 p-3.5 shadow-xs space-y-2">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-100">
+              <span class="text-xs font-bold text-salvia uppercase tracking-wider flex items-center gap-1">
+                <span>★</span> Tema Maestro OpoNavarra
+              </span>
+              <span class="text-[10px] font-mono text-salvia font-bold">718 palabras</span>
+            </div>
+            <div class="text-xs font-serif leading-relaxed text-ink space-y-2 bg-salviaLight/20 p-3 rounded-lg border border-salvia/30 min-h-[300px]">
+              <p class="font-semibold text-ink">Estructura completa de referencia:</p>
+              <ul class="list-disc pl-4 space-y-1 text-[11px] text-slate-700">
+                <li><strong class="text-salvia">Introducción fija:</strong> DF 67/2022 + enfoque paisajístico competencial.</li>
+                <li><strong class="text-salvia">Litología:</strong> Granito herciniano + caliza alpina + arcilla sedimentaria.</li>
+                <li><strong class="text-salvia">Rebordes y Depresiones:</strong> Galaico, Cantábrico, Ibérico, Morena; Ebro y Guadalquivir.</li>
+                <li><strong class="text-salvia">Cierre Navarra:</strong> Transición ecológica y propuesta de SA con GIS en Bardenas y Urbasa.</li>
+              </ul>
+              <div class="mt-4 pt-2 border-t border-salvia/30 flex justify-between items-center text-[11px]">
+                <span class="text-salvia font-bold">Plan de acción:</span>
+                <button onclick="switchTab(4)" class="px-2.5 py-1 bg-slateBlue text-white rounded font-semibold hover:bg-blue-900 transition">
+                  Reforzar en Espacio de Trabajo →
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- SCRIPT DE NAVEGACIÓN ENTRE PANTALLAS Y MODOS -->
+  <script>
+    function switchTab(screenNumber) {
+      // Ocultar todas las pantallas
+      for (let i = 1; i <= 5; i++) {
+        const screen = document.getElementById(`screen-1`);
+        const el = document.getElementById(`screen-${i}`);
+        const btn = document.getElementById(`tab-btn-${i}`);
+        if (el) el.classList.add('hidden');
+        if (btn) {
+          btn.classList.remove('bg-slateBlue', 'text-white', 'shadow-xs');
+          btn.classList.add('bg-paperDark', 'text-ink', 'hover:bg-slate-200', 'border', 'border-slate-200/60');
+        }
+      }
+
+      // Activar la pantalla elegida
+      const activeScreen = document.getElementById(`screen-${screenNumber}`);
+      const activeBtn = document.getElementById(`tab-btn-${screenNumber}`);
+      if (activeScreen) activeScreen.classList.remove('hidden');
+      if (activeBtn) {
+        activeBtn.classList.add('bg-slateBlue', 'text-white', 'shadow-xs');
+        activeBtn.classList.remove('bg-paperDark', 'text-ink', 'hover:bg-slate-200', 'border-slate-200/60');
+      }
+
+      // Scroll suave hacia arriba
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // Toggle entre modo escritura y corrección en la Pantalla 5
+    let isCorrecting = false;
+    function toggleCorrectionMode() {
+      isCorrecting = !isCorrecting;
+      const writingView = document.getElementById('writing-mode-view');
+      const correctionView = document.getElementById('correction-mode-view');
+      const finishBtn = document.getElementById('finish-drill-btn');
+
+      if (isCorrecting) {
+        writingView.classList.add('hidden');
+        correctionView.classList.remove('hidden');
+        if (finishBtn) finishBtn.textContent = 'Reiniciar Reto';
+      } else {
+        writingView.classList.remove('hidden');
+        correctionView.classList.add('hidden');
+        if (finishBtn) finishBtn.textContent = 'Finalizar y Comparar';
+      }
+    }
+  </script>
+</body>
+</html>

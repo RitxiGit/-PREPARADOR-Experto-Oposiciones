@@ -1,0 +1,145 @@
+export type ScreenId = 1 | 2 | 3 | 4 | 5;
+
+export type SpecialtyId =
+  | 'geografia-historia'
+  | 'sistemas-informaticos';
+
+export interface SpecialtyOption {
+  id: SpecialtyId;
+  label: string;
+  shortLabel: string;
+  defaultTotalTopics: number;
+}
+
+export interface TribunalConfig {
+  specialty: SpecialtyId;
+  totalTopics: number;
+  ballsDrawn: 3 | 4 | 5;
+  targetTopics: number;
+  uploadedGuideName: string | null;
+  uploadedGuideSize: string | null;
+  extractedEpigraphs: string[];
+}
+
+export interface NormativaItem {
+  id: string;
+  code: string;
+  title: string;
+  description: string;
+  quote: string;
+  verified: boolean;
+}
+
+export type TopicStatus = 'ready' | 'drafting' | 'pending';
+
+export interface MnemonicItem {
+  id: string;
+  title: string;
+  detail: string;
+}
+
+export interface SourcePdfItem {
+  id: string;
+  name: string;
+  pages: string;
+  startPage?: number;
+  bookmark?: string;
+  hasLocalFile?: boolean;
+  usesMasterGuide?: boolean;
+}
+
+export interface TopicVersion {
+  id: string;
+  label: string;
+  createdAt: string;
+  intro: string;
+  body: string;
+  conclusion: string;
+}
+
+export interface TopicItem {
+  id: string;
+  number: string;
+  title: string;
+  block: string;
+  status: TopicStatus;
+  synergyWith: string | null;
+  synergyLabel: string | null;
+  isNavarraSpecific: boolean;
+  tanda: 1 | 2 | 3 | 4;
+  selected: boolean;
+  normativaCode: string;
+  aulaApplication: string;
+  tribunalTip: string;
+  intro: string;
+  body: string;
+  conclusion: string;
+  editorFontSize?: '12px' | '14px' | '16px' | '19px';
+  pdfStartPage?: number;
+  pdfBookmark?: string;
+  versions?: TopicVersion[];
+  mnemonics: MnemonicItem[];
+  sources: SourcePdfItem[];
+  lastModified: string;
+  lastStudiedDaysAgo: number;
+  nextReviewStage: 'R1' | 'R2' | 'R3' | 'R4';
+}
+
+export interface BlankSheetSession {
+  topicId: string;
+  titleText: string;
+  recallText: string;
+  editorFontSize?: '12px' | '14px' | '16px' | '19px';
+  remainingSeconds: number;
+  initialSeconds: number;
+  isRunning: boolean;
+  isComparing: boolean;
+}
+
+export interface AiFeedbackResult {
+  summary: string;
+  strengths: string[];
+  navarraAlignment: string;
+  improvements: string[];
+}
+
+export interface AiCompareResult {
+  retentionPercent: number;
+  coveredConcepts: string[];
+  missedConcepts: string[];
+  actionableTip: string;
+}
+
+export interface DatabaseFileInfo {
+  id: string;
+  name: string;
+  size: number;
+  type: string;
+  totalChunks: number;
+  topicId?: string | null;
+  uploadedAt: string;
+  userId: string;
+}
+
+export interface UserAccountProfile {
+  id: string;
+  name: string;
+  email?: string;
+  specialty: SpecialtyId;
+  isGoogleAccount?: boolean;
+}
+
+export interface AppState {
+  userName: string | null;
+  currentUserProfileId?: string;
+  dismissedMilestones: string[];
+  activeScreen: ScreenId;
+  activeTopicId: string;
+  tribunal: TribunalConfig;
+  normativa: NormativaItem[];
+  topics: TopicItem[];
+  reviewSessionsCount: number;
+  streakDays: number;
+  completedReviewMilestones: Record<string, boolean>;
+  blankSheet: BlankSheetSession;
+}
