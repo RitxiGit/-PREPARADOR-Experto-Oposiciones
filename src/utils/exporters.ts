@@ -93,3 +93,102 @@ export async function downloadTopicAsDocx(topic: TopicItem, specialtyLabel: stri
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
+
+export async function downloadBlankSheetAsDocx(
+  titleText: string,
+  recallHtmlOrText: string,
+  specialtyLabel: string
+): Promise<void> {
+  const zip = new JSZip();
+
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`
+  );
+
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+  );
+
+  const plainRecall = stripHtmlToPlainText(recallHtmlOrText);
+  const dateLabel = new Date().toLocaleDateString('es-ES');
+
+  const paragraphs: string[] = [
+    paragraphXml(titleText || 'Simulacro Folio en Blanco', {
+      bold: true,
+      sizeHalfPt: 28,
+      color: '1E3A8A',
+      spaceAfter: 80,
+    }),
+    paragraphXml(`OpoNavarra Studio · Evocación Activa · ${specialtyLabel} · ${dateLabel}`, {
+      sizeHalfPt: 18,
+      color: '64748B',
+      spaceAfter: 180,
+    }),
+    ...plainRecall.split('\n').map((line) =>
+      paragraphXml(line, { sizeHalfPt: 22, spaceAfter: line.trim() ? 100 : 40 })
+    ),
+  ];
+
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${paragraphs.join('\n')}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`
+  );
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+
+  const safeName = (titleText || 'folio_en_blanco')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 40);
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `OpoNavarra_Folio_${safeName || 'evocacion'}.docx`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadBlankSheetAsTxt(titleText: string, recallHtmlOrText: string): void {
+  const plainRecall = stripHtmlToPlainText(recallHtmlOrText);
+  const content = `${titleText}\n${'='.repeat(Math.min(60, titleText.length || 20))}\n\n${plainRecall}\n`;
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const safeName = (titleText || 'folio_en_blanco')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/gi, '_')
+    .replace(/^_|_$/g, '')
+    .slice(0, 40);
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `OpoNavarra_Folio_${safeName || 'evocacion'}.txt`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+

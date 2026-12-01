@@ -1,5 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Bold, Check, Heading2, Italic, List, Save, Type } from 'lucide-react';
+import {
+  Bold,
+  Check,
+  Heading2,
+  Italic,
+  List,
+  ListOrdered,
+  Redo2,
+  Save,
+  Type,
+  Underline,
+  Undo2,
+} from 'lucide-react';
 
 const ALLOWED_FONT_SIZES = new Set(['12px', '14px', '16px', '19px']);
 
@@ -293,6 +305,12 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
     setSelectedSize(baseFontSize);
   }, [baseFontSize]);
 
+  useEffect(() => {
+    if (!savedLabel) return;
+    const timer = window.setTimeout(() => setSavedLabel(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [savedLabel]);
+
   // Only repopulate DOM when value changes externally (e.g. switching topic or inserting citation)
   useEffect(() => {
     const el = editorRef.current;
@@ -448,6 +466,19 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             type="button"
             onMouseDown={(e) => {
               e.preventDefault();
+              runExecCommand('underline');
+            }}
+            title="Subrayado (Ctrl+U)"
+            aria-label="Aplicar subrayado"
+            className="p-1.5 rounded hover:bg-white text-ink border border-transparent hover:border-slate-300 transition-colors"
+          >
+            <Underline className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
               toggleHeadingBlock();
             }}
             title="Convertir línea en Título / Párrafo"
@@ -469,6 +500,45 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             className="p-1.5 rounded hover:bg-white text-ink border border-transparent hover:border-slate-300 transition-colors"
           >
             <List className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              runExecCommand('insertOrderedList');
+            }}
+            title="Lista numerada"
+            aria-label="Insertar lista numerada"
+            className="p-1.5 rounded hover:bg-white text-ink border border-transparent hover:border-slate-300 transition-colors"
+          >
+            <ListOrdered className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              runExecCommand('undo');
+            }}
+            title="Deshacer (Ctrl+Z)"
+            aria-label="Deshacer"
+            className="p-1.5 rounded hover:bg-white text-inkMuted hover:text-ink border border-transparent hover:border-slate-300 transition-colors"
+          >
+            <Undo2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              runExecCommand('redo');
+            }}
+            title="Rehacer (Ctrl+Y)"
+            aria-label="Rehacer"
+            className="p-1.5 rounded hover:bg-white text-inkMuted hover:text-ink border border-transparent hover:border-slate-300 transition-colors"
+          >
+            <Redo2 className="w-3.5 h-3.5" />
           </button>
 
           <div className="h-4 w-px bg-slate-300 mx-0.5" />
@@ -536,7 +606,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             onSave();
           }}
           style={{ fontSize: baseFontSize }}
-          className={`w-full font-serif leading-relaxed p-3 text-ink focus:outline-none ${minHeightClass}`}
+          className={`w-full font-serif leading-relaxed p-4 text-ink focus:outline-none ${minHeightClass}`}
         />
       </div>
     </div>

@@ -56,26 +56,34 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
   }, []);
 
   const loadFiles = async () => {
-    if (!currentUser) {
-      setFiles([]);
-      return;
-    }
     setLoadingFiles(true);
     try {
       const dbFiles = await listUserDatabaseFiles();
       setFiles(dbFiles);
     } catch {
-      // Ignored
+      setFiles([]);
     } finally {
       setLoadingFiles(false);
     }
   };
 
   useEffect(() => {
-    if (isOpen && currentUser) {
+    if (isOpen) {
       void loadFiles();
     }
-  }, [isOpen, currentUser]);
+  }, [isOpen, currentUser, activeProfileId]);
+
+  useEffect(() => {
+    if (!successMsg) return;
+    const timer = window.setTimeout(() => setSuccessMsg(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [successMsg]);
+
+  useEffect(() => {
+    if (!errorMsg) return;
+    const timer = window.setTimeout(() => setErrorMsg(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [errorMsg]);
 
   if (!isOpen) return null;
 
@@ -86,7 +94,6 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
       const user = await signInWithGoogleAccount();
       setSuccessMsg(`Conectado como ${user.displayName || user.email}`);
       void loadFiles();
-      window.setTimeout(() => setSuccessMsg(null), 3000);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al iniciar sesión con Google.');
     } finally {
@@ -100,7 +107,6 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
       await signOutCurrentUser();
       setFiles([]);
       setSuccessMsg('Sesión cerrada.');
-      window.setTimeout(() => setSuccessMsg(null), 2500);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al cerrar sesión.');
     } finally {
@@ -120,6 +126,7 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
       a.click();
       a.remove();
       URL.revokeObjectURL(url);
+      setSuccessMsg(`Archivo "${file.name}" descargado correctamente.`);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al descargar archivo.');
     }
@@ -131,7 +138,6 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
       await deletePdfBlob(file.id);
       setFiles((prev) => prev.filter((f) => f.id !== file.id));
       setSuccessMsg(`Archivo "${file.name}" eliminado de la base de datos.`);
-      window.setTimeout(() => setSuccessMsg(null), 2500);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Error al eliminar archivo.');
     }
@@ -322,26 +328,17 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
                   Archivos Guardados en la Base de Datos ({files.length})
                 </span>
               </div>
-              {currentUser && (
-                <button
-                  onClick={() => void loadFiles()}
-                  disabled={loadingFiles}
-                  className="text-[11px] text-slateBlue hover:underline flex items-center gap-1"
-                >
-                  <RefreshCw className={`w-3 h-3 ${loadingFiles ? 'animate-spin' : ''}`} />
-                  <span>Actualizar lista</span>
-                </button>
-              )}
+              <button
+                onClick={() => void loadFiles()}
+                disabled={loadingFiles}
+                className="text-[11px] text-slateBlue hover:underline flex items-center gap-1"
+              >
+                <RefreshCw className={`w-3 h-3 ${loadingFiles ? 'animate-spin' : ''}`} />
+                <span>Actualizar lista</span>
+              </button>
             </div>
 
-            {!currentUser ? (
-              <div className="p-4 rounded-xl bg-paperDark border border-dashed border-slate-300 text-center space-y-1">
-                <p className="text-inkMuted text-[11px]">
-                  Inicia sesión con tu cuenta de Google arriba para ver la lista de archivos que has
-                  subido a tu base de datos de Firebase.
-                </p>
-              </div>
-            ) : loadingFiles ? (
+            {loadingFiles ? (
               <div className="p-4 flex items-center justify-center gap-2 text-taupe">
                 <Loader2 className="w-4 h-4 animate-spin text-terracotta" />
                 <span>Cargando archivos de la base de datos...</span>
@@ -349,10 +346,10 @@ export const UserAccountsModal: React.FC<UserAccountsModalProps> = ({
             ) : files.length === 0 ? (
               <div className="p-4 rounded-xl bg-paperDark border border-dashed border-slate-300 text-center space-y-1">
                 <p className="text-inkMuted text-[11px]">
-                  No hay archivos subidos en esta cuenta todavía.
+                  No hay archivos subidos en este perfil ({currentUser?.uid || activeProfileId}) todavía.
                 </p>
                 <p className="text-[10px] text-taupe">
-                  Al subir un temario o documento PDF en el Diagnóstico o en las Fuentes de un tema,
+                  Al subir un temario, legislación o documento PDF en el Diagnóstico o en las Fuentes de un tema,
                   se guardará automáticamente aquí.
                 </p>
               </div>

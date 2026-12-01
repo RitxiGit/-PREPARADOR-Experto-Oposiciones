@@ -1,5 +1,19 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { ArrowRight, ChevronRight, FileText, TrendingUp, UploadCloud, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ArrowRight,
+  Check,
+  ChevronRight,
+  Download,
+  FileText,
+  Loader2,
+  Plus,
+  RefreshCw,
+  Scale,
+  Trash2,
+  TrendingUp,
+  UploadCloud,
+  X,
+} from 'lucide-react';
 import { SPECIALTIES } from '../data/initialData';
 import type { NormativaItem, SpecialtyId, TopicItem, TribunalConfig } from '../types';
 import {
@@ -7,7 +21,11 @@ import {
   calculateAtLeastOneProbability,
   computeSweetSpot,
 } from '../utils/probability';
-import { deletePdfBlob, savePdfBlob } from '../utils/pdfStorage';
+import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
+import {
+  extractSyllabusFromUploadedFile,
+  type ExtractedSyllabusTopic,
+} from '../utils/syllabusParser';
 import { InfoButton } from './InfoButton';
 
 interface ScreenDiagnosticProps {
@@ -19,6 +37,13 @@ interface ScreenDiagnosticProps {
   userName: string | null;
   onUpdateTribunal: (patch: Partial<TribunalConfig>) => void;
   onChangeSpecialty?: (specialtyId: SpecialtyId) => void;
+  onApplyExtractedSyllabus?: (
+    extracted: ExtractedSyllabusTopic[],
+    fileName: string,
+    sizeLabel: string
+  ) => void;
+  onUploadLegislationFiles?: (files: File[]) => Promise<void>;
+  onDeleteNormativa?: (id: string) => void;
   onToggleNormativa: (id: string) => void;
   onNextScreen: () => void;
   onGoToDashboard: () => void;
@@ -33,12 +58,29 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
   userName,
   onUpdateTribunal,
   onChangeSpecialty,
+  onApplyExtractedSyllabus,
+  onUploadLegislationFiles,
+  onDeleteNormativa,
   onToggleNormativa,
   onNextScreen,
   onGoToDashboard,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const legislationInputRef = useRef<HTMLInputElement>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [extractingGuide, setExtractingGuide] = useState(false);
+  const [uploadingLegislation, setUploadingLegislation] = useState(false);
+  const [lastExtractedTopics, setLastExtractedTopics] = useState<ExtractedSyllabusTopic[]>([]);
+  const [diagNotice, setDiagNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!diagNotice) return;
+    const timer = window.setTimeout(() => setDiagNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [diagNotice]);
+
+  const activeSpecialtyObj =
+    SPECIALTIES.find((s) => s.id === tribunal.specialty) ?? SPECIALTIES[0];
 
   const sweetSpot = computeSweetSpot(tribunal.totalTopics, tribunal.ballsDrawn);
   const currentTargetProb = calculateAtLeastOneProbability(
@@ -97,40 +139,42 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
     const sizeKb = Math.max(1, Math.round(file.size / 1024));
     const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
 
-    if (file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')) {
-      await savePdfBlob('master-guide', file);
-    }
-
-    let extracted: string[] = [];
+    setExtractingGuide(true);
     try {
-      const rawText = await file.slice(0, 120000).text();
-      const lines = rawText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .filter((l) => l.length >= 8 && l.length <= 120 && /[a-zA-ZáéíóúñÁÉÍÓÚÑ]{4,}/.test(l));
+      await savePdfBlob('master-guide', file, file.name, 'master-guide');
+      const result = await extractSyllabusFromUploadedFile(file, tribunal.specialty);
 
-      const topicMatches = lines.filter((l) =>
-        /^(tema|bloque|unidad|\d+[.)\-:\s])/i.test(l)
-      );
-      extracted = (topicMatches.length > 0 ? topicMatches : lines)
-        .filter((l) => !l.includes('%PDF') && !l.includes('obj') && !l.includes('endobj'))
-        .slice(0, 4);
+      setLastExtractedTopics(result.topics);
+
+      const epigraphs =
+        result.epigraphs.length > 0
+          ? result.epigraphs
+          : [
+              `Temario detectado: "${file.name.replace(/\.[^.]+$/, '')}"`,
+              `Alineación automática con ${tribunal.totalTopics} temas oficiales y normativa CFN`,
+            ];
+
+      if (result.topics.length > 0 && onApplyExtractedSyllabus) {
+        onApplyExtractedSyllabus(result.topics, file.name, sizeLabel);
+        setDiagNotice(
+          `Se extrajeron y cargaron ${result.topics.length} títulos de temas desde "${file.name}" en el Planificador y Dashboard.`
+        );
+      } else {
+        onUpdateTribunal({
+          uploadedGuideName: file.name,
+          uploadedGuideSize: sizeLabel,
+          extractedEpigraphs: epigraphs,
+          extractedTopicsCount: result.topics.length || undefined,
+        });
+        setDiagNotice(
+          `Archivo "${file.name}" guardado en la base de datos. Si el PDF es escaneado o sin índice numerado, se mantienen los títulos oficiales actuales.`
+        );
+      }
     } catch {
-      extracted = [];
+      setDiagNotice(`No se pudo procesar "${file.name}". Revisa que sea un PDF o TXT válido.`);
+    } finally {
+      setExtractingGuide(false);
     }
-
-    if (extracted.length === 0) {
-      extracted = [
-        `Temario detectado: "${file.name.replace(/\.[^.]+$/, '')}"`,
-        `Alineación automática con ${tribunal.totalTopics} temas oficiales y normativa CFN`,
-      ];
-    }
-
-    onUpdateTribunal({
-      uploadedGuideName: file.name,
-      uploadedGuideSize: sizeLabel,
-      extractedEpigraphs: extracted,
-    });
   };
 
   const handleFileInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -150,6 +194,46 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
     }
   };
 
+  const handleLegislationFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0 || !onUploadLegislationFiles) return;
+    const files = Array.from(fileList);
+    e.target.value = '';
+    setUploadingLegislation(true);
+    try {
+      await onUploadLegislationFiles(files);
+      setDiagNotice(
+        `${files.length} ${files.length === 1 ? 'norma subida' : 'normas subidas'} y activada${files.length === 1 ? '' : 's'} para ${activeSpecialtyObj.shortLabel}.`
+      );
+    } catch {
+      setDiagNotice('Error al subir el documento de legislación.');
+    } finally {
+      setUploadingLegislation(false);
+    }
+  };
+
+  const handleDownloadNormativa = async (item: NormativaItem) => {
+    if (!item.fileId) return;
+    try {
+      const blob = await getPdfBlob(item.fileId);
+      if (!blob) {
+        setDiagNotice(`No se encontró el archivo "${item.fileName || item.title}" en el almacenamiento.`);
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = item.fileName || `${item.code}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setDiagNotice(`Archivo "${item.fileName || item.title}" descargado correctamente.`);
+    } catch {
+      setDiagNotice('Error al descargar el documento normativo.');
+    }
+  };
+
   return (
     <section className="space-y-4">
       <div className="border-b border-slate-200 pb-3">
@@ -163,9 +247,26 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           <InfoButton guideKey="probability" />
         </div>
         <p className="text-xs text-inkMuted mt-0.5">
-          Analiza tus probabilidades exactas ante el tribunal en Navarra y alinea tu normativa autonómica.
+          Analiza tus probabilidades exactas ante el tribunal en Navarra, carga tu temario oficial y activa la legislación aplicable por especialidad.
         </p>
       </div>
+
+      {diagNotice && (
+        <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
+          <div className="flex items-center gap-2">
+            <Check className="w-4 h-4 shrink-0" />
+            <span>{diagNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setDiagNotice(null)}
+            className="p-0.5 rounded hover:bg-white/60"
+            aria-label="Cerrar aviso"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Resumen de Progreso en la Pantalla Inicial */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
@@ -225,7 +326,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
               <span className="text-[11px] text-inkMuted">bloques</span>
             </div>
             <p className="text-[10px] text-inkMuted mt-1">
-              {verifiedCount}/{normativa.length} leyes forales marcadas
+              {verifiedCount}/{normativa.length} leyes activas
             </p>
           </div>
 
@@ -244,9 +345,9 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
         {/* Formulario Compacto + Drag & Drop */}
-        <div className="md:col-span-5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+        <div className="lg:col-span-5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-inkMuted">
             Parámetros del Tribunal
           </h2>
@@ -347,21 +448,42 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
 
           {/* Drag and Drop PDF Temario */}
           <div>
-            <div className="flex items-center gap-1.5 mb-1">
-              <span className="block text-[11px] font-semibold text-ink">
-                Cargar Guía / Temario Propio (PDF o TXT)
-              </span>
-              <InfoButton guideKey="pdfOfficial" />
+            <div className="flex items-center justify-between gap-1.5 mb-1">
+              <div className="flex items-center gap-1.5">
+                <span className="block text-[11px] font-semibold text-ink">
+                  Cargar Guía / Temario (PDF, TXT o JSON)
+                </span>
+                <InfoButton guideKey="pdfOfficial" />
+              </div>
+              {tribunal.uploadedGuideName && (
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className="text-[10px] font-semibold text-slateBlue hover:underline whitespace-nowrap"
+                >
+                  Cambiar archivo
+                </button>
+              )}
             </div>
             <input
               ref={fileInputRef}
               type="file"
-              accept=".pdf,.txt,.md"
+              accept=".pdf,.txt,.md,.json"
               onChange={handleFileInputChange}
               className="hidden"
             />
 
-            {!tribunal.uploadedGuideName ? (
+            {extractingGuide ? (
+              <div className="border-2 border-dashed border-slateBlue/50 bg-slateBlueLight/25 rounded-lg p-4 text-center space-y-1.5">
+                <Loader2 className="w-5 h-5 mx-auto text-slateBlue animate-spin" />
+                <p className="text-xs font-semibold text-slateBlue">
+                  Extrayendo títulos y bloques del temario...
+                </p>
+                <p className="text-[10px] text-inkMuted">
+                  Los títulos detectados se cargarán automáticamente en el Planificador y Dashboard.
+                </p>
+              </div>
+            ) : !tribunal.uploadedGuideName ? (
               <div
                 role="button"
                 tabIndex={0}
@@ -386,15 +508,15 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
               >
                 <UploadCloud className="w-6 h-6 mx-auto text-slateBlue/75 mb-1" />
                 <p className="text-xs font-medium text-ink">
-                  Arrastra tu PDF o{' '}
+                  Arrastra tu PDF, TXT o JSON o{' '}
                   <span className="text-slateBlue underline font-semibold">explora</span>
                 </p>
                 <p className="text-[10px] text-inkMuted mt-0.5">
-                  Detección automática de epígrafes y fuentes
+                  Extrae los títulos de los temas y los carga en toda la app
                 </p>
               </div>
             ) : (
-              <div className="border border-salvia/30 bg-salviaLight/25 rounded-lg p-2.5 space-y-1.5">
+              <div className="border border-salvia/30 bg-salviaLight/25 rounded-lg p-2.5 space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <FileText className="w-4 h-4 text-salvia shrink-0" />
@@ -409,10 +531,12 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     type="button"
                     onClick={() => {
                       void deletePdfBlob('master-guide');
+                      setLastExtractedTopics([]);
                       onUpdateTribunal({
                         uploadedGuideName: null,
                         uploadedGuideSize: null,
                         extractedEpigraphs: [],
+                        extractedTopicsCount: undefined,
                       });
                     }}
                     className="p-1 rounded hover:bg-white text-inkMuted hover:text-ink"
@@ -421,6 +545,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
+
                 {tribunal.extractedEpigraphs.length > 0 && (
                   <ul className="text-[10px] text-inkMuted space-y-0.5 pl-1 font-mono">
                     {tribunal.extractedEpigraphs.map((ep, idx) => (
@@ -430,13 +555,50 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     ))}
                   </ul>
                 )}
+
+                {lastExtractedTopics.length > 0 && (
+                  <div className="pt-1.5 border-t border-salvia/20 space-y-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold text-salvia uppercase tracking-wider">
+                        {lastExtractedTopics.length} títulos extraídos del temario
+                      </span>
+                      {onApplyExtractedSyllabus && tribunal.uploadedGuideName && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onApplyExtractedSyllabus(
+                              lastExtractedTopics,
+                              tribunal.uploadedGuideName || 'Temario.pdf',
+                              tribunal.uploadedGuideSize || '1 MB'
+                            );
+                            setDiagNotice(
+                              `${lastExtractedTopics.length} títulos recargados en el Planificador y Dashboard.`
+                            );
+                          }}
+                          className="text-[10px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Recargar títulos</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="max-h-28 overflow-y-auto custom-scroll bg-white/80 rounded border border-salvia/20 p-1.5 space-y-0.5 text-[10px] font-mono text-ink">
+                      {lastExtractedTopics.map((t) => (
+                        <div key={t.number} className="truncate">
+                          <span className="font-bold text-slateBlue">T{t.number}.</span> {t.title}{' '}
+                          <span className="text-inkMuted">({t.block})</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>
         </div>
 
         {/* Panel de Resultados & Punto Dulce */}
-        <div className="md:col-span-7 space-y-3">
+        <div className="lg:col-span-7 space-y-3">
           {/* Tarjeta Destacada "Punto Dulce" */}
           <div className="bg-gradient-to-br from-slateBlueLight to-emerald-50/60 p-4 rounded-xl border border-slateBlue/20 shadow-xs">
             <div className="flex items-start justify-between gap-3">
@@ -567,43 +729,133 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         </div>
       </div>
 
-      {/* Checklist de Normativa Esencial de Navarra */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs">
-        <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
-          <div className="flex items-center gap-2">
+      {/* Checklist de Normativa Esencial de Navarra + Legislación Subida */}
+      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Scale className="w-4 h-4 text-slateBlue shrink-0" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Checklist de Normativa Autonómica de Navarra (Vigente 2024/2025)
+              Legislación y Normativa ({activeSpecialtyObj.shortLabel})
             </h3>
             <InfoButton guideKey="navarraNormativa" />
           </div>
-          <span className="text-[11px] font-semibold text-salvia font-mono tabular-nums">
-            {verifiedCount} de {normativa.length} verificadas
-          </span>
+
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <input
+              ref={legislationInputRef}
+              type="file"
+              accept=".pdf,.txt,.md,.json"
+              multiple
+              onChange={(e) => void handleLegislationFileChange(e)}
+              className="hidden"
+            />
+            {onUploadLegislationFiles && (
+              <button
+                type="button"
+                disabled={uploadingLegislation}
+                onClick={() => legislationInputRef.current?.click()}
+                className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight hover:bg-blue-100 border border-slateBlue/30 text-slateBlue text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                {uploadingLegislation ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Plus className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {uploadingLegislation ? 'Subiendo norma...' : 'Subir Legislación (PDF/TXT/JSON)'}
+                </span>
+              </button>
+            )}
+            <span className="text-[11px] font-semibold text-salvia font-mono tabular-nums">
+              {verifiedCount} de {normativa.length} activas
+            </span>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+        <p className="text-[11px] text-inkMuted">
+          Toda la legislación que subas aparecerá aquí en la página de inicio y podrás activarla o desactivarla de forma independiente para{' '}
+          <strong className="text-ink">{activeSpecialtyObj.label}</strong>.
+        </p>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
           {normativa.map((item) => (
-            <label
+            <div
               key={item.id}
-              className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${
+              className={`flex items-start justify-between gap-2 p-2.5 rounded-lg border transition-colors ${
                 item.verified
-                  ? 'border-salvia/30 bg-salviaLight/20'
-                  : 'border-dashed border-slate-300 hover:bg-slate-50'
+                  ? 'border-salvia/35 bg-salviaLight/20'
+                  : 'border-dashed border-slate-300 bg-paper/60 opacity-85'
               }`}
             >
-              <input
-                type="checkbox"
-                checked={item.verified}
-                onChange={() => onToggleNormativa(item.id)}
-                className="mt-0.5 accent-salvia rounded w-4 h-4 shrink-0"
-              />
-              <div>
-                <p className={`text-ink ${item.verified ? 'font-bold' : 'font-semibold'}`}>
-                  {item.title}
-                </p>
-                <p className="text-[11px] text-inkMuted mt-0.5">{item.description}</p>
-              </div>
-            </label>
+              <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
+                <input
+                  type="checkbox"
+                  checked={item.verified}
+                  onChange={() => onToggleNormativa(item.id)}
+                  className="mt-0.5 accent-salvia rounded w-4 h-4 shrink-0"
+                />
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <p className={`text-ink truncate ${item.verified ? 'font-bold' : 'font-semibold'}`}>
+                      {item.title}
+                    </p>
+                    {item.isUploaded && (
+                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slateBlueLight text-slateBlue shrink-0">
+                        Subida
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-[11px] text-inkMuted mt-0.5 leading-snug">
+                    {item.description}
+                  </p>
+                  {item.isUploaded && (
+                    <div className="mt-1 flex items-center gap-2 flex-wrap text-[10px]">
+                      <span
+                        className={`font-semibold ${
+                          item.verified ? 'text-salvia' : 'text-amberAlert'
+                        }`}
+                      >
+                        {item.verified ? 'Activa en esta especialidad' : 'Desactivada en esta especialidad'}
+                      </span>
+                      {item.fileSize && <span className="text-inkMuted font-mono">({item.fileSize})</span>}
+                    </div>
+                  )}
+                </div>
+              </label>
+
+              {item.isUploaded && (
+                <div className="flex items-center gap-1 shrink-0">
+                  {item.fileId && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadNormativa(item)}
+                      title="Descargar documento normativo"
+                      className="p-1 rounded hover:bg-white text-slateBlue transition-colors"
+                      aria-label={`Descargar ${item.title}`}
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  {onDeleteNormativa && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (item.fileId) {
+                          void deletePdfBlob(item.fileId);
+                        }
+                        onDeleteNormativa(item.id);
+                        setDiagNotice(`Norma "${item.title}" eliminada.`);
+                      }}
+                      title="Eliminar legislación subida"
+                      className="p-1 rounded hover:bg-red-50 text-inkMuted hover:text-red-600 transition-colors"
+                      aria-label={`Eliminar ${item.title}`}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           ))}
         </div>
 

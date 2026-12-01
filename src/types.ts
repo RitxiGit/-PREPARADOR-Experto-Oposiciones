@@ -19,6 +19,7 @@ export interface TribunalConfig {
   uploadedGuideName: string | null;
   uploadedGuideSize: string | null;
   extractedEpigraphs: string[];
+  extractedTopicsCount?: number;
 }
 
 export interface NormativaItem {
@@ -28,6 +29,13 @@ export interface NormativaItem {
   description: string;
   quote: string;
   verified: boolean;
+  isUploaded?: boolean;
+  fileId?: string;
+  fileName?: string;
+  fileSize?: string;
+  uploadedAt?: string;
+  specialtyScope?: SpecialtyId | 'all';
+  activeBySpecialty?: Partial<Record<SpecialtyId, boolean>>;
 }
 
 export type TopicStatus = 'ready' | 'drafting' | 'pending';
@@ -137,7 +145,10 @@ export interface AppState {
   activeTopicId: string;
   tribunal: TribunalConfig;
   normativa: NormativaItem[];
+  uploadedNormativas?: NormativaItem[];
   topics: TopicItem[];
+  specialtyTopicsCache?: Partial<Record<SpecialtyId, TopicItem[]>>;
+  specialtyNormativaCache?: Partial<Record<SpecialtyId, NormativaItem[]>>;
   reviewSessionsCount: number;
   streakDays: number;
   completedReviewMilestones: Record<string, boolean>;

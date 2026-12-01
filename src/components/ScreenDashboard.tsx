@@ -22,6 +22,7 @@ import { downloadTopicAsDocx } from '../utils/exporters';
 import { savePdfBlob } from '../utils/pdfStorage';
 import { summarizePdfIntoTopicBoxes } from '../utils/pdfSummarize';
 import { calculateAtLeastOneProbability, countWords } from '../utils/probability';
+import { parseTopicsJsonFile } from '../utils/syllabusParser';
 import { GoogleDriveModal } from './GoogleDriveModal';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 import { InfoButton } from './InfoButton';
@@ -63,11 +64,36 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   const [importError, setImportError] = useState<string | null>(null);
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [blockNotice, setBlockNotice] = useState<string | null>(null);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [showDriveModal, setShowDriveModal] = useState(false);
 
   const [openExportCardId, setOpenExportCardId] = useState<string | null>(null);
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
   const [previewTopic, setPreviewTopic] = useState<TopicItem | null>(null);
+
+  useEffect(() => {
+    if (!importSuccess) return;
+    const t = window.setTimeout(() => setImportSuccess(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [importSuccess]);
+
+  useEffect(() => {
+    if (!blockNotice) return;
+    const t = window.setTimeout(() => setBlockNotice(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [blockNotice]);
+
+  useEffect(() => {
+    if (!importError) return;
+    const t = window.setTimeout(() => setImportError(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [importError]);
+
+  useEffect(() => {
+    if (!downloadNotice) return;
+    const t = window.setTimeout(() => setDownloadNotice(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [downloadNotice]);
 
   useEffect(() => {
     if (!openExportCardId) return;
@@ -261,6 +287,23 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         const file = files[i];
         setImportProgress(`Analizando y agrupando (${i + 1}/${files.length}): ${file.name}...`);
 
+        const isJson =
+          file.type === 'application/json' || file.name.toLowerCase().endsWith('.json');
+        if (isJson) {
+          const jsonText = await file.text();
+          const parsedFromJson = parseTopicsJsonFile(
+            jsonText,
+            file.name,
+            normativaCodes[0] || 'DF 67/2022'
+          );
+          if (parsedFromJson && parsedFromJson.length > 0) {
+            const jsonBlobId = `src-json-${Date.now()}-${i}`;
+            await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
+            imported.push(...parsedFromJson);
+            continue;
+          }
+        }
+
         const matchNum = file.name.match(/\b(\d{1,2})\b/);
         const fallbackNumber = matchNum
           ? matchNum[1].padStart(2, '0')
@@ -372,6 +415,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     setExportingDocxId(topic.id);
     try {
       await downloadTopicAsDocx(topic, specialtyObj.shortLabel);
+      setDownloadNotice(`Tema ${topic.number} descargado en Word (.docx).`);
     } finally {
       setExportingDocxId(null);
     }
@@ -648,7 +692,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               <input
                 ref={multiPdfInputRef}
                 type="file"
-                accept=".pdf,.txt"
+                accept=".pdf,.txt,.md,.json"
                 multiple
                 onChange={(e) => void handleImportTopicPdfs(e)}
                 className="hidden"
@@ -666,7 +710,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                     <FileUp className="w-3.5 h-3.5 shrink-0" />
                   )}
                   <span>
-                    {importProgress ? 'Resumiendo PDFs...' : 'Subir PDFs de Temas (Resumen IA)'}
+                    {importProgress ? 'Procesando archivos...' : 'Subir PDFs / JSON de Temas'}
                   </span>
                 </button>
                 <InfoButton guideKey="pdfOfficial" />
@@ -807,6 +851,20 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 onClick={() => setBlockNotice(null)}
                 className="p-0.5 rounded hover:bg-white/60"
                 aria-label="Cerrar aviso"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {downloadNotice && (
+            <div className="bg-salviaLight/70 border border-salvia/30 text-salvia rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2">
+              <span>{downloadNotice}</span>
+              <button
+                type="button"
+                onClick={() => setDownloadNotice(null)}
+                className="p-0.5 rounded hover:bg-white/60"
+                aria-label="Cerrar aviso de descarga"
               >
                 <X className="w-3.5 h-3.5" />
               </button>

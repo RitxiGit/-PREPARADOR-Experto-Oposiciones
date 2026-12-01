@@ -12,6 +12,8 @@ import {
   History,
   Lightbulb,
   Loader2,
+  Maximize2,
+  Minimize2,
   Plus,
   Save,
   Sparkles,
@@ -34,6 +36,7 @@ import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
 import { summarizePdfIntoTopicBoxes } from '../utils/pdfSummarize';
 import { countWords } from '../utils/probability';
 import { RichTextEditor, SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
+import { parseTopicsJsonFile } from '../utils/syllabusParser';
 import { InfoButton } from './InfoButton';
 
 interface ScreenWorkspaceProps {
@@ -81,6 +84,20 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [docxExporting, setDocxExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [expandedEditor, setExpandedEditor] = useState(false);
+
+  useEffect(() => {
+    if (!downloadNotice) return;
+    const timer = window.setTimeout(() => setDownloadNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [downloadNotice]);
+
+  useEffect(() => {
+    if (!versionNotice) return;
+    const timer = window.setTimeout(() => setVersionNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [versionNotice]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -148,7 +165,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const handleGlobalSave = () => {
     onSaveNow();
     setGlobalSavedToast(true);
-    window.setTimeout(() => setGlobalSavedToast(false), 2000);
+    window.setTimeout(() => setGlobalSavedToast(false), 5000);
   };
 
   const handleRequestAiFeedback = async () => {
@@ -224,14 +241,14 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     const newId = `src-${Date.now()}`;
-    await savePdfBlob(newId, file);
+    await savePdfBlob(newId, file, file.name, topic.id);
     onUpdateTopic(topic.id, {
       sources: [
         ...topic.sources,
         {
           id: newId,
           name: file.name,
-          pages: `Pág ${topic.pdfStartPage ?? 1}`,
+          pages: file.name.toLowerCase().endsWith('.json') ? 'JSON' : `Pág ${topic.pdfStartPage ?? 1}`,
           startPage: topic.pdfStartPage ?? 1,
           hasLocalFile: true,
         },
@@ -266,6 +283,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setDocxExporting(true);
     try {
       await downloadTopicAsDocx(topic, specialtyObj.shortLabel);
+      setDownloadNotice(`Archivo Word (.docx) del Tema ${topic.number} descargado correctamente.`);
     } finally {
       setDocxExporting(false);
     }
@@ -288,6 +306,49 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         visibleNormativa.length > 0
           ? visibleNormativa.map((n) => n.code)
           : ['DF 67/2022', 'OF 64/2022', 'DF 72/2021'];
+
+      if (fileName.toLowerCase().endsWith('.json') || file.type === 'application/json') {
+        const jsonText = await file.text();
+        const parsedList = parseTopicsJsonFile(jsonText, fileName, topic.normativaCode);
+        const match =
+          parsedList?.find((p) => p.number === topic.number) ?? parsedList?.[0];
+        if (match) {
+          const existingVersions = topic.versions ?? [];
+          const nextVersions = [...existingVersions];
+          const jsonVer: TopicVersion = {
+            id: `ver-json-${Date.now()}`,
+            label: `v${nextVersions.length + 1} · Importado JSON`,
+            createdAt: formatTimestamp(),
+            intro: match.intro,
+            body: match.body,
+            conclusion: match.conclusion,
+          };
+          nextVersions.push(jsonVer);
+
+          onUpdateTopic(topic.id, {
+            intro: match.intro,
+            body: match.body,
+            conclusion: match.conclusion,
+            mnemonics: match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics,
+            normativaCode: match.normativaCode || topic.normativaCode,
+            aulaApplication: match.aulaApplication || topic.aulaApplication,
+            tribunalTip: match.tribunalTip || topic.tribunalTip,
+            versions: nextVersions,
+            sources: newSourceId
+              ? [
+                  ...topic.sources,
+                  { id: newSourceId, name: fileName, pages: 'JSON', hasLocalFile: true },
+                ]
+              : topic.sources,
+            lastModified: 'ahora',
+          });
+          onSaveNow();
+          setVersionNotice(
+            `Cajas 1–4 completadas desde el archivo JSON "${fileName}".`
+          );
+          return;
+        }
+      }
 
       const result = await summarizePdfIntoTopicBoxes({
         file,
@@ -372,7 +433,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       );
     } catch (err: unknown) {
       setAiError(
-        err instanceof Error ? err.message : 'No se pudo resumir el PDF con IA.'
+        err instanceof Error ? err.message : 'No se pudo procesar el archivo.'
       );
     } finally {
       setPdfSummarizing(false);
@@ -401,13 +462,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     const file = e.target.files?.[0];
     if (!file) return;
     e.target.value = '';
-    const isPdf =
-      file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-    let srcId: string | undefined;
-    if (isPdf) {
-      srcId = `src-${Date.now()}`;
-      await savePdfBlob(srcId, file);
-    }
+    const srcId = `src-${Date.now()}`;
+    await savePdfBlob(srcId, file, file.name, topic.id);
     await runSummarizeOnBlob(file, file.name, srcId);
   };
 
@@ -638,6 +694,24 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           </div>
         </div>
 
+        {/* Aviso de Descarga (se oculta a los 5 segundos) */}
+        {downloadNotice && (
+          <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
+            <div className="flex items-center gap-2">
+              <Check className="w-4 h-4 shrink-0" />
+              <span>{downloadNotice}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDownloadNotice(null)}
+              className="p-0.5 rounded hover:bg-white/60"
+              aria-label="Cerrar aviso de descarga"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
         {/* Alerta de Error IA */}
         {aiError && (
           <div className="bg-amberLight border border-amberAlert/40 text-amber-900 rounded-xl p-3 text-xs flex items-start justify-between gap-3">
@@ -699,10 +773,11 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           </div>
         )}
 
-        {/* VISTA DIVIDIDA (2 COLUMNAS) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+        {/* VISTA DIVIDIDA (2 COLUMNAS RESPONSIVE MÁS ANCHA PARA TEXTOS) */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* PANEL IZQUIERDO: Referencia (PDFs y Normativa Vinculada) */}
-          <div className="lg:col-span-4 space-y-3">
+          {!expandedEditor && (
+          <div className="lg:col-span-4 xl:col-span-3 space-y-3">
             {/* Normativa Foral Vinculada */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between">
@@ -771,7 +846,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 <input
                   ref={pdfInputRef}
                   type="file"
-                  accept=".pdf"
+                  accept=".pdf,.txt,.md,.json"
                   onChange={(e) => void handleAddPdfSource(e)}
                   className="hidden"
                 />
@@ -781,7 +856,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Añadir PDF</span>
+                  <span>Añadir archivo</span>
                 </button>
               </div>
 
@@ -846,7 +921,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               <input
                 ref={summarizePdfInputRef}
                 type="file"
-                accept=".pdf,.txt"
+                accept=".pdf,.txt,.md,.json"
                 onChange={(e) => void handlePickPdfAndSummarize(e)}
                 className="hidden"
               />
@@ -863,8 +938,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 )}
                 <span>
                   {pdfSummarizing
-                    ? 'Resumiendo PDF según normativa...'
-                    : 'Autocompletar Cajas 1–4 desde PDF'}
+                    ? 'Procesando archivo según normativa...'
+                    : 'Autocompletar Cajas 1–4 desde PDF/JSON'}
                 </span>
               </button>
 
@@ -887,12 +962,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               </button>
             </div>
           </div>
+          )}
 
           {/* PANEL DERECHO: Editor Estructurado en 4 Cajas */}
-          <div className="lg:col-span-8 space-y-3">
-            {/* Barra de Progreso de Palabras */}
-            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex items-center justify-between gap-4">
-              <div className="flex-1">
+          <div className={`${expandedEditor ? 'lg:col-span-12' : 'lg:col-span-8 xl:col-span-9'} space-y-3`}>
+            {/* Barra de Progreso de Palabras y Expansión de Anchura */}
+            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+              <div className="flex-1 min-w-[240px]">
                 <div className="flex justify-between text-xs mb-1 gap-2 flex-wrap">
                   <span className="font-bold text-ink">
                     Extensión Total:{' '}
@@ -911,12 +987,30 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   />
                 </div>
               </div>
-              <div className="text-right shrink-0">
+              <div className="flex items-center gap-2 shrink-0">
                 <span
                   className={`text-xs font-bold px-2 py-1 rounded-md border font-mono tabular-nums whitespace-nowrap ${extensionStatus.cls}`}
                 >
                   {extensionStatus.label}
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setExpandedEditor((v) => !v)}
+                  title={expandedEditor ? 'Mostrar panel lateral de fuentes' : 'Ampliar ancho de la zona de texto'}
+                  className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-paper hover:bg-paperDark text-[11px] font-semibold text-ink transition-colors whitespace-nowrap"
+                >
+                  {expandedEditor ? (
+                    <>
+                      <Minimize2 className="w-3.5 h-3.5 text-slateBlue" />
+                      <span>Mostrar panel</span>
+                    </>
+                  ) : (
+                    <>
+                      <Maximize2 className="w-3.5 h-3.5 text-slateBlue" />
+                      <span>Ampliar texto</span>
+                    </>
+                  )}
+                </button>
               </div>
             </div>
 
@@ -1042,7 +1136,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { intro: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[96px]"
+                minHeightClass="min-h-[125px]"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -1072,7 +1166,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { body: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[210px]"
+                minHeightClass="min-h-[320px]"
                 accentColor="salvia"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -1102,7 +1196,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { conclusion: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[96px]"
+                minHeightClass="min-h-[125px]"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>

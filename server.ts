@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import path from 'path';
+import zlib from 'zlib';
 import { fileURLToPath } from 'url';
 import { GoogleGenAI, Type } from '@google/genai';
 
@@ -310,6 +311,235 @@ Extrae también el número del tema si aparece en el documento o nombre de archi
       const message = error instanceof Error ? error.message : 'Error al resumir el PDF con Gemini.';
       console.error('Error in /api/gemini/summarize-topic-pdf:', message);
       res.status(500).json({ error: message });
+    }
+  });
+
+  function extractTextFromPdfBuffer(buf: Buffer): string {
+    const rawLatin = buf.toString('latin1');
+    const chunks: string[] = [];
+
+    const extractPdfOperators = (textStream: string) => {
+      // Extract text inside (...) before Tj or inside [...] TJ
+      const tjMatches = textStream.match(/\((?:\\.|[^\\()])*\)\s*Tj/g) ?? [];
+      for (const m of tjMatches) {
+        const inner = m.slice(1, m.lastIndexOf(')'));
+        chunks.push(
+          inner
+            .replace(/\\n/g, '\n')
+            .replace(/\\r/g, '\n')
+            .replace(/\\\(/g, '(')
+            .replace(/\\\)/g, ')')
+            .replace(/\\\\/g, '\\')
+        );
+      }
+      const tjArrayMatches = textStream.match(/\[(?:[^\[\]]|\((?:\\.|[^\\()])*\))*\]\s*TJ/g) ?? [];
+      for (const arr of tjArrayMatches) {
+        const parts = arr.match(/\((?:\\.|[^\\()])*\)/g) ?? [];
+        const joined = parts
+          .map((p) =>
+            p
+              .slice(1, -1)
+              .replace(/\\\(/g, '(')
+              .replace(/\\\)/g, ')')
+              .replace(/\\\\/g, '\\')
+          )
+          .join('');
+        if (joined.trim()) chunks.push(joined);
+      }
+    };
+
+    // Scan PDF streams and decompress FlateDecode streams
+    let cursor = 0;
+    while (cursor < rawLatin.length) {
+      const streamStart = rawLatin.indexOf('stream', cursor);
+      if (streamStart === -1) break;
+      const streamEnd = rawLatin.indexOf('endstream', streamStart + 6);
+      if (streamEnd === -1) break;
+
+      let dataStart = streamStart + 6;
+      if (rawLatin[dataStart] === '\r' && rawLatin[dataStart + 1] === '\n') dataStart += 2;
+      else if (rawLatin[dataStart] === '\n' || rawLatin[dataStart] === '\r') dataStart += 1;
+
+      const sliceBuf = buf.subarray(dataStart, streamEnd);
+      try {
+        const inflated = zlib.inflateSync(sliceBuf);
+        extractPdfOperators(inflated.toString('latin1'));
+      } catch {
+        try {
+          const inflatedRaw = zlib.inflateRawSync(sliceBuf);
+          extractPdfOperators(inflatedRaw.toString('latin1'));
+        } catch {
+          extractPdfOperators(sliceBuf.toString('latin1'));
+        }
+      }
+      cursor = streamEnd + 9;
+    }
+
+    if (chunks.length === 0) {
+      extractPdfOperators(rawLatin);
+    }
+
+    return chunks
+      .join('\n')
+      .replace(/[^\x20-\x7E\xA0-\xFF\n\r]/g, ' ')
+      .replace(/\s+\n/g, '\n')
+      .trim();
+  }
+
+  function parseTopicsFromLines(rawText: string, specialty: string) {
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.replace(/\s+/g, ' ').trim())
+      .filter((l) => l.length >= 4 && l.length <= 240);
+
+    let currentBlock =
+      specialty === 'sistemas-informaticos'
+        ? 'Sistemas y Redes (Temario Subido)'
+        : 'Temario Oficial Subido';
+
+    const seen = new Set<string>();
+    const topics: Array<{ number: string; title: string; block: string }> = [];
+
+    for (const line of lines) {
+      const blockMatch = line.match(
+        /^(?:BLOQUE|MÓDULO|MODULO|ÁREA|AREA|PARTE|UNIDAD(?:\s+TEMÁTICA)?)\s*(?:[IVXLCDM\d]+)?\s*[:.\-–—]?\s*(.+)$/i
+      );
+      if (blockMatch && blockMatch[1] && blockMatch[1].trim().length >= 3 && blockMatch[1].trim().length <= 90 && !/^tema\s+\d+/i.test(line)) {
+        currentBlock = blockMatch[1].trim().replace(/[.:]+$/, '');
+        continue;
+      }
+
+      const temaMatch = line.match(
+        /^(?:TEMA|Tema|T\.|U\.?D\.?)\s*(\d{1,3})\s*(?:[.:°º\-–—)]+|\s+)\s*(.+)$/i
+      );
+      if (temaMatch) {
+        const rawNum = parseInt(temaMatch[1], 10);
+        if (rawNum >= 1 && rawNum <= 150) {
+          const num = String(rawNum).padStart(2, '0');
+          const title = temaMatch[2].trim().replace(/\s*\.{3,}\s*\d*$/, '');
+          if (title.length >= 4 && !seen.has(num)) {
+            seen.add(num);
+            topics.push({ number: num, title, block: currentBlock });
+          }
+        }
+        continue;
+      }
+
+      const numberedMatch = line.match(/^(\d{1,3})\s*(?:\.\-|\.-|\.|[\-–—)])\s+([A-ZÁÉÍÓÚÑa-záéíóúñ].{4,})$/);
+      if (numberedMatch) {
+        const rawNum = parseInt(numberedMatch[1], 10);
+        if (rawNum >= 1 && rawNum <= 120) {
+          const num = String(rawNum).padStart(2, '0');
+          const title = numberedMatch[2].trim().replace(/\s*\.{3,}\s*\d*$/, '');
+          if (title.length >= 5 && !seen.has(num)) {
+            seen.add(num);
+            topics.push({ number: num, title, block: currentBlock });
+          }
+        }
+      }
+    }
+
+    topics.sort((a, b) => Number(a.number) - Number(b.number));
+    return topics;
+  }
+
+  app.post('/api/extract-syllabus-titles', async (req, res) => {
+    try {
+      const { pdfBase64, fileName, specialty } = req.body ?? {};
+      if (!pdfBase64) {
+        res.status(400).json({ error: 'Falta el contenido PDF.' });
+        return;
+      }
+
+      const buf = Buffer.from(String(pdfBase64), 'base64');
+      const rawText = extractTextFromPdfBuffer(buf);
+      let topics = parseTopicsFromLines(rawText, String(specialty ?? 'geografia-historia'));
+
+      if (topics.length < 3 && process.env.GEMINI_API_KEY) {
+        try {
+          const ai = getAiClient();
+          const response = await ai.models.generateContent({
+            model: 'gemini-2.5-flash',
+            contents: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'application/pdf',
+                    data: String(pdfBase64),
+                  },
+                },
+                {
+                  text: `Extrae la lista completa de temas y sus bloques temáticos del temario oficial contenido en el PDF "${fileName ?? 'Temario.pdf'}" para la especialidad "${specialty ?? 'Oposiciones'}". Devuelve cada tema con número de 2 dígitos, título limpio y nombre del bloque temático al que pertenece.`,
+                },
+              ],
+            },
+            config: {
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  topics: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        number: { type: Type.STRING },
+                        title: { type: Type.STRING },
+                        block: { type: Type.STRING },
+                      },
+                      required: ['number', 'title', 'block'],
+                    },
+                  },
+                },
+                required: ['topics'],
+              },
+            },
+          });
+          const parsed = JSON.parse((response.text ?? '{"topics":[]}').trim()) as {
+            topics?: Array<{ number: string; title: string; block: string }>;
+          };
+          if (Array.isArray(parsed.topics) && parsed.topics.length > 0) {
+            topics = parsed.topics.map((t, idx) => ({
+              number: String(t.number || idx + 1).replace(/\D/g, '').padStart(2, '0'),
+              title: String(t.title || '').trim(),
+              block: String(t.block || 'Bloque General').trim(),
+            }));
+          }
+        } catch {
+          // Graceful fallback to locally parsed text if Gemini quota or API unavailable
+        }
+      }
+
+      res.json({
+        topics,
+        rawText: rawText.slice(0, 15000),
+        epigraphs: topics.slice(0, 5).map((t) => `Tema ${t.number}: ${t.title}`),
+      });
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : 'Error extrayendo títulos del PDF.';
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/extract-pdf-snippet', (req, res) => {
+    try {
+      const { pdfBase64 } = req.body ?? {};
+      if (!pdfBase64) {
+        res.status(400).json({ error: 'Falta el contenido PDF.' });
+        return;
+      }
+      const buf = Buffer.from(String(pdfBase64), 'base64');
+      const rawText = extractTextFromPdfBuffer(buf);
+      const snippet = rawText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter((l) => l.length > 15)
+        .slice(0, 3)
+        .join(' ')
+        .slice(0, 220);
+      res.json({ snippet });
+    } catch {
+      res.json({ snippet: '' });
     }
   });
 

@@ -9,6 +9,7 @@ import { ScreenDiagnostic } from './components/ScreenDiagnostic';
 import { ScreenPlanner } from './components/ScreenPlanner';
 import { ScreenWorkspace } from './components/ScreenWorkspace';
 import { UserAccountsModal } from './components/UserAccountsModal';
+import { WelcomeScreen } from './components/WelcomeScreen';
 import {
   ALL_INITIAL_TOPICS,
   ALL_SYSTEMS_TOPICS,
@@ -17,8 +18,17 @@ import {
   DEFAULT_BLANK_SHEET_TEXT,
   INITIAL_NORMATIVA,
   INITIAL_NORMATIVA_FP,
+  SPECIALTIES,
 } from './data/initialData';
-import type { AppState, BlankSheetSession, ScreenId, SpecialtyId, TopicItem, TribunalConfig } from './types';
+import type {
+  AppState,
+  BlankSheetSession,
+  NormativaItem,
+  ScreenId,
+  SpecialtyId,
+  TopicItem,
+  TribunalConfig,
+} from './types';
 import {
   exportStateAsJson,
   getActiveProfileId,
@@ -29,7 +39,13 @@ import {
   setActiveProfileId,
 } from './utils/cloudSync';
 import { signInWithGoogleDrive } from './utils/googleDrive';
+import { savePdfBlob } from './utils/pdfStorage';
+import { computeSweetSpot } from './utils/probability';
 import { stripHtmlToPlainText } from './utils/richText';
+import {
+  parseUploadedLegislationFile,
+  type ExtractedSyllabusTopic,
+} from './utils/syllabusParser';
 
 function getProfileStorageKey(profileId: string): string {
   return `oponavarra_studio_state_${profileId}`;
@@ -42,6 +58,68 @@ function writeStateToStorage(nextState: AppState, profileId: string = 'usuario-1
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function mergeNormativaWithUploaded(
+  baseNormativa: NormativaItem[],
+  uploadedNormativas: NormativaItem[],
+  specialty: SpecialtyId
+): NormativaItem[] {
+  const officialOnly = baseNormativa.filter((n) => !n.isUploaded);
+  const uploadedForSpecialty = uploadedNormativas.map((item) => ({
+    ...item,
+    verified: item.activeBySpecialty?.[specialty] ?? item.verified ?? true,
+  }));
+  return [...officialOnly, ...uploadedForSpecialty];
+}
+
+function hydrateLoadedState(
+  parsed: Partial<AppState>,
+  profileId: string,
+  defaultSpecialty?: SpecialtyId,
+  profileName?: string
+): AppState {
+  const spec: SpecialtyId =
+    parsed.tribunal?.specialty ||
+    defaultSpecialty ||
+    (profileId === 'usuario-2' ? 'sistemas-informaticos' : 'geografia-historia');
+  const fallback = createInitialAppState(spec, profileName, profileId);
+  const uploaded = Array.isArray(parsed.uploadedNormativas)
+    ? parsed.uploadedNormativas
+    : Array.isArray(parsed.normativa)
+      ? parsed.normativa.filter((n) => n.isUploaded)
+      : [];
+
+  const rawNormativa =
+    Array.isArray(parsed.normativa) && parsed.normativa.length > 0
+      ? parsed.normativa
+      : fallback.normativa;
+
+  const mergedNormativa = mergeNormativaWithUploaded(rawNormativa, uploaded, spec);
+
+  return {
+    ...fallback,
+    ...parsed,
+    activeScreen: 1,
+    currentUserProfileId: profileId,
+    userName:
+      typeof parsed.userName === 'string' && parsed.userName.trim()
+        ? parsed.userName.trim()
+        : fallback.userName,
+    dismissedMilestones: Array.isArray(parsed.dismissedMilestones)
+      ? parsed.dismissedMilestones
+      : fallback.dismissedMilestones,
+    tribunal: { ...fallback.tribunal, ...(parsed.tribunal ?? {}) },
+    blankSheet: { ...fallback.blankSheet, ...(parsed.blankSheet ?? {}) },
+    uploadedNormativas: uploaded,
+    normativa: mergedNormativa,
+    topics:
+      Array.isArray(parsed.topics) && parsed.topics.length > 0
+        ? parsed.topics
+        : fallback.topics,
+    specialtyTopicsCache: parsed.specialtyTopicsCache ?? {},
+    specialtyNormativaCache: parsed.specialtyNormativaCache ?? {},
+  };
 }
 
 function loadSavedStateForProfile(
@@ -58,29 +136,7 @@ function loadSavedStateForProfile(
     const fallback = createInitialAppState(spec, profileName, profileId);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw) as Partial<AppState>;
-    return {
-      ...fallback,
-      ...parsed,
-      activeScreen: 1,
-      currentUserProfileId: profileId,
-      userName:
-        typeof parsed.userName === 'string' && parsed.userName.trim()
-          ? parsed.userName.trim()
-          : fallback.userName,
-      dismissedMilestones: Array.isArray(parsed.dismissedMilestones)
-        ? parsed.dismissedMilestones
-        : fallback.dismissedMilestones,
-      tribunal: { ...fallback.tribunal, ...(parsed.tribunal ?? {}) },
-      blankSheet: { ...fallback.blankSheet, ...(parsed.blankSheet ?? {}) },
-      normativa:
-        Array.isArray(parsed.normativa) && parsed.normativa.length > 0
-          ? parsed.normativa
-          : fallback.normativa,
-      topics:
-        Array.isArray(parsed.topics) && parsed.topics.length > 0
-          ? parsed.topics
-          : fallback.topics,
-    };
+    return hydrateLoadedState(parsed, profileId, spec, profileName);
   } catch {
     const spec: SpecialtyId =
       defaultSpecialty || (profileId === 'usuario-2' ? 'sistemas-informaticos' : 'geografia-historia');
@@ -103,6 +159,13 @@ export default function App() {
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
+  // Auto-dismiss global sync/download messages after 5 seconds
+  useEffect(() => {
+    if (!syncNotice) return;
+    const timer = window.setTimeout(() => setSyncNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [syncNotice]);
+
   useEffect(() => {
     writeStateToStorage(state, activeProfileId);
   }, [state, activeProfileId]);
@@ -115,6 +178,31 @@ export default function App() {
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, [activeProfileId]);
 
+  // Initial cloud sync on mount for the active profile (e.g., usuario-1 / usuario-2)
+  useEffect(() => {
+    let cancelled = false;
+    const initCloud = async () => {
+      try {
+        const cloudState = await loadStateFromCloud(activeProfileId);
+        if (cancelled) return;
+        if (cloudState) {
+          const hydrated = hydrateLoadedState(cloudState, activeProfileId);
+          setState(hydrated);
+          stateRef.current = hydrated;
+          writeStateToStorage(hydrated, activeProfileId);
+        } else {
+          await saveStateToCloud(stateRef.current, activeProfileId);
+        }
+      } catch {
+        // Offline or network error; keep local state
+      }
+    };
+    void initCloud();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeProfileId]);
+
   useEffect(() => {
     const unsub = onAuthUserChanged(async (user) => {
       if (user) {
@@ -123,8 +211,9 @@ export default function App() {
         try {
           const cloudState = await loadStateFromCloud(user.uid);
           if (cloudState) {
-            setState(cloudState);
-            stateRef.current = cloudState;
+            const hydrated = hydrateLoadedState(cloudState, user.uid);
+            setState(hydrated);
+            stateRef.current = hydrated;
             setSyncNotice(
               `Datos sincronizados desde tu base de datos de Firebase (${user.email || user.displayName}).`
             );
@@ -141,33 +230,34 @@ export default function App() {
 
   const handleSaveNow = useCallback(() => {
     writeStateToStorage(stateRef.current, activeProfileId);
-    void saveStateToCloud(stateRef.current);
+    void saveStateToCloud(stateRef.current, activeProfileId);
   }, [activeProfileId]);
 
   const handleSwitchProfile = useCallback(
     async (profileId: string, profileName: string, specialty: SpecialtyId) => {
-      // 1. Guardar perfil actual
       writeStateToStorage(stateRef.current, activeProfileId);
       try {
-        await saveStateToCloud(stateRef.current);
+        await saveStateToCloud(stateRef.current, activeProfileId);
       } catch {
         // ignore
       }
 
-      // 2. Cambiar ID activo
       setActiveProfileId(profileId);
       setActiveProfileIdState(profileId);
 
-      // 3. Cargar desde la nube si existe, o desde almacenamiento local
       let loaded: AppState | null = null;
       try {
-        loaded = await loadStateFromCloud(profileId);
+        const rawCloud = await loadStateFromCloud(profileId);
+        if (rawCloud) {
+          loaded = hydrateLoadedState(rawCloud, profileId, specialty, profileName);
+        }
       } catch {
         // ignore
       }
 
       if (!loaded) {
         loaded = loadSavedStateForProfile(profileId, specialty, profileName);
+        void saveStateToCloud(loaded, profileId);
       }
 
       setState(loaded);
@@ -181,19 +271,301 @@ export default function App() {
     [activeProfileId]
   );
 
-  const handleSelectScreen = useCallback((screen: ScreenId) => {
-    setState((prev) => {
-      const next = { ...prev, activeScreen: screen };
-      writeStateToStorage(next, activeProfileId);
-      return next;
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [activeProfileId]);
+  const handleChangeSpecialty = useCallback(
+    (specialtyId: SpecialtyId) => {
+      setState((prev) => {
+        if (prev.tribunal.specialty === specialtyId) return prev;
+
+        const prevSpec = prev.tribunal.specialty;
+        const uploadedList = prev.uploadedNormativas ?? prev.normativa.filter((n) => n.isUploaded);
+
+        const nextTopicsCache = {
+          ...(prev.specialtyTopicsCache ?? {}),
+          [prevSpec]: prev.topics,
+        };
+        const nextNormativaCache = {
+          ...(prev.specialtyNormativaCache ?? {}),
+          [prevSpec]: prev.normativa.filter((n) => !n.isUploaded),
+        };
+
+        const targetTopics =
+          nextTopicsCache[specialtyId] && nextTopicsCache[specialtyId]!.length > 0
+            ? nextTopicsCache[specialtyId]!
+            : specialtyId === 'sistemas-informaticos'
+              ? ALL_SYSTEMS_TOPICS
+              : ALL_INITIAL_TOPICS;
+
+        const targetBaseNormativa =
+          nextNormativaCache[specialtyId] && nextNormativaCache[specialtyId]!.length > 0
+            ? nextNormativaCache[specialtyId]!
+            : specialtyId === 'sistemas-informaticos'
+              ? INITIAL_NORMATIVA_FP
+              : INITIAL_NORMATIVA;
+
+        const mergedNormativa = mergeNormativaWithUploaded(
+          targetBaseNormativa,
+          uploadedList,
+          specialtyId
+        );
+
+        const specOption = SPECIALTIES.find((s) => s.id === specialtyId);
+        const totalTopics =
+          nextTopicsCache[specialtyId]?.length ??
+          specOption?.defaultTotalTopics ??
+          targetTopics.length;
+        const sweet = computeSweetSpot(totalTopics, prev.tribunal.ballsDrawn).sweetTopics;
+        const firstTopic = targetTopics.find((t) => t.selected) ?? targetTopics[0];
+
+        const nextState: AppState = {
+          ...prev,
+          activeTopicId: firstTopic?.id ?? prev.activeTopicId,
+          topics: targetTopics,
+          normativa: mergedNormativa,
+          uploadedNormativas: uploadedList,
+          specialtyTopicsCache: nextTopicsCache,
+          specialtyNormativaCache: nextNormativaCache,
+          tribunal: {
+            ...prev.tribunal,
+            specialty: specialtyId,
+            totalTopics,
+            targetTopics: sweet,
+            extractedEpigraphs:
+              specialtyId === 'sistemas-informaticos'
+                ? [
+                    'BOE núm. 226 · Orden de 9 de septiembre de 1993 (Oficial)',
+                    `${totalTopics} temas oficiales de Técnico en Sistemas Informáticos`,
+                    'Currículo FP Navarra: DF 39/2024, LO 3/2022 y DUA (DF 72/2021)',
+                  ]
+                : [
+                    'BOE núm. 226 · Orden de 9 de septiembre de 1993 (Oficial)',
+                    `${totalTopics} temas oficiales estructurados en 6 bloques canónicos`,
+                    'Alineación autonómica CFN: DF 67/2022, OF 64/2022 y DUA (DF 72/2021)',
+                  ],
+          },
+          blankSheet: firstTopic
+            ? {
+                ...prev.blankSheet,
+                topicId: firstTopic.id,
+                titleText: `Tema ${firstTopic.number}: ${firstTopic.title}`,
+                recallText:
+                  specialtyId === 'sistemas-informaticos'
+                    ? DEFAULT_BLANK_SHEET_FP_TEXT
+                    : DEFAULT_BLANK_SHEET_TEXT,
+                isRunning: false,
+                isComparing: false,
+              }
+            : prev.blankSheet,
+        };
+
+        stateRef.current = nextState;
+        writeStateToStorage(nextState, activeProfileId);
+        void saveStateToCloud(nextState, activeProfileId);
+        return nextState;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const handleApplyExtractedSyllabus = useCallback(
+    (extracted: ExtractedSyllabusTopic[], fileName: string, sizeLabel: string) => {
+      if (!extracted || extracted.length === 0) return;
+
+      setState((prev) => {
+        const specialty = prev.tribunal.specialty;
+        const existingByNumber = new Map(prev.topics.map((t) => [t.number, t]));
+        const isFp = specialty === 'sistemas-informaticos';
+
+        const mappedTopics: TopicItem[] = extracted.map((ext, idx) => {
+          const existing = existingByNumber.get(ext.number);
+          const tanda: 1 | 2 | 3 | 4 = idx < 7 ? 1 : idx < 14 ? 2 : idx < 21 ? 3 : 4;
+
+          if (existing) {
+            return {
+              ...existing,
+              title: ext.title,
+              block: ext.block,
+            };
+          }
+
+          return {
+            id: `${isFp ? 'tema-fp' : 'tema'}-${ext.number}-${idx}`,
+            number: ext.number,
+            title: ext.title,
+            block: ext.block,
+            status: 'pending',
+            synergyWith: idx > 0 ? `Tema ${extracted[idx - 1].number}` : null,
+            synergyLabel: idx % 3 === 0 ? 'Sinergia 2x1' : null,
+            isNavarraSpecific: false,
+            tanda,
+            selected: idx < 28,
+            normativaCode: isFp ? 'DF 39/2024 · FP Navarra' : 'DF 67/2022 · Currículo CFN',
+            aulaApplication: `Situación de Aprendizaje en Navarra para "${ext.title}".`,
+            tribunalTip: isFp
+              ? 'En FP Navarra (DF 39/2024 y LO 3/2022), fundamenta con resultados de aprendizaje.'
+              : 'Conecta los saberes básicos con el Decreto Foral 67/2022 y medidas DUA (DF 72/2021).',
+            intro: `El estudio de "${ext.title}" constituye un eje esencial del bloque ${ext.block} conforme a la normativa vigente en la Comunidad Foral de Navarra.`,
+            body: `1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "${ext.title}" según el índice del temario subido (${fileName}).\n\n2. PROYECCIÓN EN LA COMUNIDAD FORAL DE NAVARRA\nContextualización didáctica y práctica para el tribunal en Navarra.`,
+            conclusion: `En el aula navarra (${isFp ? 'DF 39/2024' : 'DF 67/2022 y OF 64/2022'}), este tema fundamenta una Situación de Aprendizaje inclusiva bajo el DF 72/2021.`,
+            mnemonics: [],
+            sources: [
+              {
+                id: 'master-guide',
+                name: fileName,
+                pages: 'Índice oficial',
+                usesMasterGuide: true,
+              },
+            ],
+            lastModified: 'ahora',
+            lastStudiedDaysAgo: 0,
+            nextReviewStage: 'R1',
+          };
+        });
+
+        const nextTotal = mappedTopics.length;
+        const nextSweet = computeSweetSpot(nextTotal, prev.tribunal.ballsDrawn).sweetTopics;
+        const firstActive = mappedTopics.find((t) => t.id === prev.activeTopicId) ?? mappedTopics[0];
+
+        const nextState: AppState = {
+          ...prev,
+          activeTopicId: firstActive?.id ?? prev.activeTopicId,
+          topics: mappedTopics,
+          specialtyTopicsCache: {
+            ...(prev.specialtyTopicsCache ?? {}),
+            [specialty]: mappedTopics,
+          },
+          tribunal: {
+            ...prev.tribunal,
+            totalTopics: nextTotal,
+            targetTopics: Math.min(nextTotal, nextSweet),
+            uploadedGuideName: fileName,
+            uploadedGuideSize: sizeLabel,
+            extractedTopicsCount: nextTotal,
+            extractedEpigraphs: extracted
+              .slice(0, 5)
+              .map((t) => `Tema ${t.number}: ${t.title} (${t.block})`),
+          },
+          blankSheet: firstActive
+            ? {
+                ...prev.blankSheet,
+                topicId: firstActive.id,
+                titleText: `Tema ${firstActive.number}: ${firstActive.title}`,
+              }
+            : prev.blankSheet,
+        };
+
+        stateRef.current = nextState;
+        writeStateToStorage(nextState, activeProfileId);
+        void saveStateToCloud(nextState, activeProfileId);
+        return nextState;
+      });
+
+      setSyncNotice(
+        `Cargados ${extracted.length} títulos de temas desde "${fileName}" en el Planificador, Dashboard y Editor.`
+      );
+    },
+    [activeProfileId]
+  );
+
+  const handleUploadLegislationFiles = useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) return;
+
+      const createdItems: NormativaItem[] = [];
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        const fileId = `law-${Date.now()}-${i}`;
+        const sizeKb = Math.max(1, Math.round(file.size / 1024));
+        const sizeLabel = sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+        await savePdfBlob(fileId, file, file.name, 'normativa');
+        const parsedEntries = await parseUploadedLegislationFile(file);
+
+        parsedEntries.forEach((parsed, entryIdx) => {
+          const scope = parsed.specialtyScope;
+          const activeGh = !scope || scope === 'all' || scope === 'geografia-historia';
+          const activeFp = !scope || scope === 'all' || scope === 'sistemas-informaticos';
+
+          createdItems.push({
+            id: `norm-${Date.now()}-${i}-${entryIdx}`,
+            code: parsed.code,
+            title: parsed.title,
+            description: parsed.description,
+            quote: parsed.quote,
+            verified: true,
+            isUploaded: true,
+            fileId,
+            fileName: file.name,
+            fileSize: sizeLabel,
+            uploadedAt: new Date().toISOString(),
+            specialtyScope: scope ?? 'all',
+            activeBySpecialty: {
+              'geografia-historia': activeGh,
+              'sistemas-informaticos': activeFp,
+            },
+          });
+        });
+      }
+
+      setState((prev) => {
+        const specialty = prev.tribunal.specialty;
+        const currentUploaded =
+          prev.uploadedNormativas ?? prev.normativa.filter((n) => n.isUploaded);
+        const nextUploaded = [...currentUploaded, ...createdItems];
+        const nextNormativa = mergeNormativaWithUploaded(prev.normativa, nextUploaded, specialty);
+
+        const nextState: AppState = {
+          ...prev,
+          uploadedNormativas: nextUploaded,
+          normativa: nextNormativa,
+        };
+        stateRef.current = nextState;
+        writeStateToStorage(nextState, activeProfileId);
+        void saveStateToCloud(nextState, activeProfileId);
+        return nextState;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const handleDeleteNormativa = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const currentUploaded =
+          prev.uploadedNormativas ?? prev.normativa.filter((n) => n.isUploaded);
+        const nextUploaded = currentUploaded.filter((n) => n.id !== id);
+        const nextNormativa = prev.normativa.filter((n) => n.id !== id);
+
+        const nextState: AppState = {
+          ...prev,
+          uploadedNormativas: nextUploaded,
+          normativa: nextNormativa,
+        };
+        stateRef.current = nextState;
+        writeStateToStorage(nextState, activeProfileId);
+        void saveStateToCloud(nextState, activeProfileId);
+        return nextState;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const handleSelectScreen = useCallback(
+    (screen: ScreenId) => {
+      setState((prev) => {
+        const next = { ...prev, activeScreen: screen };
+        writeStateToStorage(next, activeProfileId);
+        return next;
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeProfileId]
+  );
 
   const handleResetWorkspace = useCallback(() => {
     const fresh = createInitialAppState(state.tribunal.specialty, state.userName, activeProfileId);
     setState(fresh);
     writeStateToStorage(fresh, activeProfileId);
+    void saveStateToCloud(fresh, activeProfileId);
   }, [state.tribunal.specialty, state.userName, activeProfileId]);
 
   const handleUpdateTribunal = useCallback((patch: Partial<TribunalConfig>) => {
@@ -203,14 +575,50 @@ export default function App() {
     }));
   }, []);
 
-  const handleToggleNormativa = useCallback((id: string) => {
-    setState((prev) => ({
-      ...prev,
-      normativa: prev.normativa.map((item) =>
-        item.id === id ? { ...item, verified: !item.verified } : item
-      ),
-    }));
-  }, []);
+  const handleToggleNormativa = useCallback(
+    (id: string) => {
+      setState((prev) => {
+        const specialty = prev.tribunal.specialty;
+        const nextNormativa = prev.normativa.map((item) => {
+          if (item.id !== id) return item;
+          const nextVerified = !item.verified;
+          return {
+            ...item,
+            verified: nextVerified,
+            activeBySpecialty: {
+              ...(item.activeBySpecialty ?? {}),
+              [specialty]: nextVerified,
+            },
+          };
+        });
+
+        const nextUploaded = (prev.uploadedNormativas ?? []).map((item) => {
+          if (item.id !== id) return item;
+          const matching = nextNormativa.find((n) => n.id === id);
+          const nextVerified = matching ? matching.verified : !item.verified;
+          return {
+            ...item,
+            verified: nextVerified,
+            activeBySpecialty: {
+              ...(item.activeBySpecialty ?? {}),
+              [specialty]: nextVerified,
+            },
+          };
+        });
+
+        const nextState: AppState = {
+          ...prev,
+          normativa: nextNormativa,
+          uploadedNormativas: nextUploaded,
+        };
+        stateRef.current = nextState;
+        writeStateToStorage(nextState, activeProfileId);
+        void saveStateToCloud(nextState, activeProfileId);
+        return nextState;
+      });
+    },
+    [activeProfileId]
+  );
 
   const handleToggleTopicSelection = useCallback((topicId: string) => {
     setState((prev) => ({
@@ -301,68 +709,129 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
 
-  const handleUpdateTopic = useCallback((topicId: string, patch: Partial<TopicItem>) => {
-    setState((prev) => {
-      const next = {
-        ...prev,
-        topics: prev.topics.map((t) => (t.id === topicId ? { ...t, ...patch } : t)),
-      };
-      stateRef.current = next;
-      writeStateToStorage(next);
-      return next;
-    });
-  }, []);
+  const handleUpdateTopic = useCallback(
+    (topicId: string, patch: Partial<TopicItem>) => {
+      setState((prev) => {
+        const next = {
+          ...prev,
+          topics: prev.topics.map((t) => (t.id === topicId ? { ...t, ...patch } : t)),
+        };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        return next;
+      });
+    },
+    [activeProfileId]
+  );
 
-  const handleStartBlankSheet = useCallback((topicId: string) => {
-    setState((prev) => {
-      const target = prev.topics.find((t) => t.id === topicId) ?? prev.topics[0];
-      const keepExistingRecall = prev.blankSheet.topicId === topicId;
-      const next = {
-        ...prev,
-        activeScreen: 5 as ScreenId,
-        blankSheet: {
-          topicId: target.id,
-          titleText: `Tema ${target.number}: ${target.title}`,
-          recallText: keepExistingRecall
-            ? prev.blankSheet.recallText
+  const handleStartBlankSheet = useCallback(
+    (topicId: string) => {
+      setState((prev) => {
+        const target = prev.topics.find((t) => t.id === topicId) ?? prev.topics[0];
+        const keepExistingRecall = prev.blankSheet.topicId === topicId;
+        const defaultRecall =
+          prev.tribunal.specialty === 'sistemas-informaticos'
+            ? target.number === '04'
+              ? DEFAULT_BLANK_SHEET_FP_TEXT
+              : ''
             : target.id === 'tema-04'
               ? DEFAULT_BLANK_SHEET_TEXT
-              : '',
-          editorFontSize: keepExistingRecall ? prev.blankSheet.editorFontSize : target.editorFontSize,
-          remainingSeconds: keepExistingRecall ? prev.blankSheet.remainingSeconds : 30 * 60,
-          initialSeconds: 30 * 60,
-          isRunning: true,
-          isComparing: false,
-        },
-      };
-      stateRef.current = next;
-      writeStateToStorage(next);
-      return next;
-    });
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
+              : '';
 
-  const handleUpdateBlankSheet = useCallback((patch: Partial<BlankSheetSession>) => {
-    setState((prev) => {
-      const next = {
-        ...prev,
-        blankSheet: { ...prev.blankSheet, ...patch },
-      };
-      stateRef.current = next;
-      writeStateToStorage(next);
-      return next;
-    });
-  }, []);
+        const next = {
+          ...prev,
+          activeScreen: 5 as ScreenId,
+          blankSheet: {
+            topicId: target.id,
+            titleText: `Tema ${target.number}: ${target.title}`,
+            recallText: keepExistingRecall ? prev.blankSheet.recallText : defaultRecall,
+            editorFontSize: keepExistingRecall
+              ? prev.blankSheet.editorFontSize
+              : target.editorFontSize,
+            remainingSeconds: keepExistingRecall ? prev.blankSheet.remainingSeconds : 30 * 60,
+            initialSeconds: 30 * 60,
+            isRunning: true,
+            isComparing: false,
+          },
+        };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        return next;
+      });
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    },
+    [activeProfileId]
+  );
+
+  const handleUpdateBlankSheet = useCallback(
+    (patch: Partial<BlankSheetSession>) => {
+      setState((prev) => {
+        const next = {
+          ...prev,
+          blankSheet: { ...prev.blankSheet, ...patch },
+        };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        return next;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const handleSaveBlankSheetToTopic = useCallback(
+    (topicId: string, titleText: string, recallHtml: string) => {
+      const nowLabel = new Date().toLocaleString('es-ES', {
+        day: '2-digit',
+        month: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+      setState((prev) => {
+        const nextTopics = prev.topics.map((t) => {
+          if (t.id !== topicId) return t;
+          const existingVersions = t.versions ?? [];
+          const newVersion = {
+            id: `ver-blank-${Date.now()}`,
+            label: `v${existingVersions.length + 1} · Folio en Blanco`,
+            createdAt: nowLabel,
+            intro: t.intro,
+            body: recallHtml || `<p>${titleText}</p>`,
+            conclusion: t.conclusion,
+          };
+          return {
+            ...t,
+            versions: [...existingVersions, newVersion],
+            lastModified: 'ahora',
+          };
+        });
+        const next = { ...prev, topics: nextTopics };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        void saveStateToCloud(next, activeProfileId);
+        return next;
+      });
+    },
+    [activeProfileId]
+  );
 
   const handleSwitchBlankSheetTopic = useCallback((topicId: string) => {
     setState((prev) => {
       const target = prev.topics.find((t) => t.id === topicId) ?? prev.topics[0];
+      const defaultRecall =
+        prev.tribunal.specialty === 'sistemas-informaticos'
+          ? target.number === '04'
+            ? DEFAULT_BLANK_SHEET_FP_TEXT
+            : ''
+          : target.id === 'tema-04'
+            ? DEFAULT_BLANK_SHEET_TEXT
+            : '';
+
       return {
         ...prev,
         blankSheet: {
           topicId: target.id,
           titleText: `Tema ${target.number}: ${target.title}`,
-          recallText: target.id === 'tema-04' ? DEFAULT_BLANK_SHEET_TEXT : '',
+          recallText: defaultRecall,
           remainingSeconds: 30 * 60,
           initialSeconds: 30 * 60,
           isRunning: false,
@@ -393,172 +862,183 @@ export default function App() {
     }));
   }, []);
 
-  const handleUpsertTopicsFromPdf = useCallback((importedTopics: TopicItem[]) => {
-    setState((prev) => {
-      const nextTopics = [...prev.topics];
+  const handleUpsertTopicsFromPdf = useCallback(
+    (importedTopics: TopicItem[]) => {
+      setState((prev) => {
+        const nextTopics = [...prev.topics];
 
-      for (const imp of importedTopics) {
-        const existingIdx = nextTopics.findIndex((t) => t.number === imp.number);
-        if (existingIdx >= 0) {
-          const existing = nextTopics[existingIdx];
-          const existingVersions = [...(existing.versions ?? [])];
+        for (const imp of importedTopics) {
+          const existingIdx = nextTopics.findIndex((t) => t.number === imp.number);
+          if (existingIdx >= 0) {
+            const existing = nextTopics[existingIdx];
+            const existingVersions = [...(existing.versions ?? [])];
+            const hasPriorText =
+              stripHtmlToPlainText(existing.intro).trim().length > 0 ||
+              stripHtmlToPlainText(existing.body).trim().length > 0 ||
+              stripHtmlToPlainText(existing.conclusion).trim().length > 0;
+            const alreadySaved = existingVersions.some(
+              (v) =>
+                v.intro === existing.intro &&
+                v.body === existing.body &&
+                v.conclusion === existing.conclusion
+            );
+
+            if (hasPriorText && !alreadySaved) {
+              existingVersions.push({
+                id: `ver-prev-${Date.now()}-${existing.number}`,
+                label: `v${existingVersions.length + 1} · Borrador previo`,
+                createdAt: new Date().toLocaleString('es-ES', {
+                  day: '2-digit',
+                  month: '2-digit',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                }),
+                intro: existing.intro,
+                body: existing.body,
+                conclusion: existing.conclusion,
+              });
+            }
+
+            const newAiVersions = (imp.versions ?? []).map((v, idx) => ({
+              ...v,
+              label: `v${existingVersions.length + idx + 1} · Resumen IA Normativa`,
+            }));
+
+            nextTopics[existingIdx] = {
+              ...existing,
+              title: imp.title || existing.title,
+              block: imp.block || existing.block,
+              status: imp.status,
+              selected: true,
+              normativaCode: imp.normativaCode || existing.normativaCode,
+              aulaApplication: imp.aulaApplication || existing.aulaApplication,
+              tribunalTip: imp.tribunalTip || existing.tribunalTip,
+              intro: imp.intro,
+              body: imp.body,
+              conclusion: imp.conclusion,
+              versions: [...existingVersions, ...newAiVersions],
+              mnemonics: imp.mnemonics.length > 0 ? imp.mnemonics : existing.mnemonics,
+              sources: [...imp.sources, ...existing.sources],
+              pdfStartPage: imp.pdfStartPage ?? existing.pdfStartPage,
+              lastModified: 'ahora',
+            };
+          } else {
+            nextTopics.push(imp);
+          }
+        }
+
+        nextTopics.sort((a, b) => Number(a.number) - Number(b.number));
+        const next = { ...prev, topics: nextTopics };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        void saveStateToCloud(next, activeProfileId);
+        return next;
+      });
+    },
+    [activeProfileId]
+  );
+
+  const handleOptimizeBlock = useCallback(
+    (blockName: string) => {
+      setState((prev) => {
+        const blockTopics = prev.topics.filter(
+          (t) => (t.block?.trim() || 'Bloque General') === blockName
+        );
+        if (blockTopics.length < 2) return prev;
+
+        const referenceTopic = [...blockTopics].sort((a, b) => {
+          const aReady = a.status === 'ready' ? 1 : 0;
+          const bReady = b.status === 'ready' ? 1 : 0;
+          if (aReady !== bReady) return bReady - aReady;
+          const aLen = stripHtmlToPlainText(a.intro + a.conclusion).length;
+          const bLen = stripHtmlToPlainText(b.intro + b.conclusion).length;
+          return bLen - aLen;
+        })[0];
+
+        const nowLabel = new Date().toLocaleString('es-ES', {
+          day: '2-digit',
+          month: '2-digit',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+
+        const nextTopics = prev.topics.map((topic) => {
+          if (
+            (topic.block?.trim() || 'Bloque General') !== blockName ||
+            topic.id === referenceTopic.id
+          ) {
+            return topic;
+          }
+          if (
+            topic.intro === referenceTopic.intro &&
+            topic.conclusion === referenceTopic.conclusion
+          ) {
+            return topic;
+          }
+
+          const versions = [...(topic.versions ?? [])];
           const hasPriorText =
-            stripHtmlToPlainText(existing.intro).trim().length > 0 ||
-            stripHtmlToPlainText(existing.body).trim().length > 0 ||
-            stripHtmlToPlainText(existing.conclusion).trim().length > 0;
-          const alreadySaved = existingVersions.some(
+            stripHtmlToPlainText(topic.intro).trim().length > 0 ||
+            stripHtmlToPlainText(topic.body).trim().length > 0 ||
+            stripHtmlToPlainText(topic.conclusion).trim().length > 0;
+          const alreadySaved = versions.some(
             (v) =>
-              v.intro === existing.intro &&
-              v.body === existing.body &&
-              v.conclusion === existing.conclusion
+              v.intro === topic.intro &&
+              v.body === topic.body &&
+              v.conclusion === topic.conclusion
           );
 
           if (hasPriorText && !alreadySaved) {
-            existingVersions.push({
-              id: `ver-prev-${Date.now()}-${existing.number}`,
-              label: `v${existingVersions.length + 1} · Borrador previo`,
-              createdAt: new Date().toLocaleString('es-ES', {
-                day: '2-digit',
-                month: '2-digit',
-                hour: '2-digit',
-                minute: '2-digit',
-              }),
-              intro: existing.intro,
-              body: existing.body,
-              conclusion: existing.conclusion,
+            versions.push({
+              id: `ver-block-prev-${Date.now()}-${topic.number}`,
+              label: `v${versions.length + 1} · Borrador previo`,
+              createdAt: nowLabel,
+              intro: topic.intro,
+              body: topic.body,
+              conclusion: topic.conclusion,
             });
           }
 
-          const newAiVersions = (imp.versions ?? []).map((v, idx) => ({
-            ...v,
-            label: `v${existingVersions.length + idx + 1} · Resumen IA Normativa`,
-          }));
-
-          nextTopics[existingIdx] = {
-            ...existing,
-            title: imp.title || existing.title,
-            block: imp.block || existing.block,
-            status: imp.status,
-            selected: true,
-            normativaCode: imp.normativaCode || existing.normativaCode,
-            aulaApplication: imp.aulaApplication || existing.aulaApplication,
-            tribunalTip: imp.tribunalTip || existing.tribunalTip,
-            intro: imp.intro,
-            body: imp.body,
-            conclusion: imp.conclusion,
-            versions: [...existingVersions, ...newAiVersions],
-            mnemonics: imp.mnemonics.length > 0 ? imp.mnemonics : existing.mnemonics,
-            sources: [...imp.sources, ...existing.sources],
-            pdfStartPage: imp.pdfStartPage ?? existing.pdfStartPage,
+          return {
+            ...topic,
+            intro: referenceTopic.intro,
+            conclusion: referenceTopic.conclusion,
+            synergyWith: `Tema ${referenceTopic.number}`,
+            synergyLabel: `Bloque ${blockName}`,
+            versions,
             lastModified: 'ahora',
           };
-        } else {
-          nextTopics.push(imp);
-        }
-      }
+        });
 
-      nextTopics.sort((a, b) => Number(a.number) - Number(b.number));
-      const next = { ...prev, topics: nextTopics };
-      stateRef.current = next;
-      writeStateToStorage(next);
-      return next;
-    });
-  }, []);
-
-  const handleOptimizeBlock = useCallback((blockName: string) => {
-    setState((prev) => {
-      const blockTopics = prev.topics.filter(
-        (t) => (t.block?.trim() || 'Bloque General') === blockName
-      );
-      if (blockTopics.length < 2) return prev;
-
-      const referenceTopic = [...blockTopics].sort((a, b) => {
-        const aReady = a.status === 'ready' ? 1 : 0;
-        const bReady = b.status === 'ready' ? 1 : 0;
-        if (aReady !== bReady) return bReady - aReady;
-        const aLen = stripHtmlToPlainText(a.intro + a.conclusion).length;
-        const bLen = stripHtmlToPlainText(b.intro + b.conclusion).length;
-        return bLen - aLen;
-      })[0];
-
-      const nowLabel = new Date().toLocaleString('es-ES', {
-        day: '2-digit',
-        month: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
+        const next = { ...prev, topics: nextTopics };
+        stateRef.current = next;
+        writeStateToStorage(next, activeProfileId);
+        return next;
       });
-
-      const nextTopics = prev.topics.map((topic) => {
-        if (
-          (topic.block?.trim() || 'Bloque General') !== blockName ||
-          topic.id === referenceTopic.id
-        ) {
-          return topic;
-        }
-        if (
-          topic.intro === referenceTopic.intro &&
-          topic.conclusion === referenceTopic.conclusion
-        ) {
-          return topic;
-        }
-
-        const versions = [...(topic.versions ?? [])];
-        const hasPriorText =
-          stripHtmlToPlainText(topic.intro).trim().length > 0 ||
-          stripHtmlToPlainText(topic.body).trim().length > 0 ||
-          stripHtmlToPlainText(topic.conclusion).trim().length > 0;
-        const alreadySaved = versions.some(
-          (v) =>
-            v.intro === topic.intro &&
-            v.body === topic.body &&
-            v.conclusion === topic.conclusion
-        );
-
-        if (hasPriorText && !alreadySaved) {
-          versions.push({
-            id: `ver-block-prev-${Date.now()}-${topic.number}`,
-            label: `v${versions.length + 1} · Borrador previo`,
-            createdAt: nowLabel,
-            intro: topic.intro,
-            body: topic.body,
-            conclusion: topic.conclusion,
-          });
-        }
-
-        return {
-          ...topic,
-          intro: referenceTopic.intro,
-          conclusion: referenceTopic.conclusion,
-          synergyWith: `Tema ${referenceTopic.number}`,
-          synergyLabel: `Bloque ${blockName}`,
-          versions,
-          lastModified: 'ahora',
-        };
-      });
-
-      const next = { ...prev, topics: nextTopics };
-      stateRef.current = next;
-      writeStateToStorage(next);
-      return next;
-    });
-  }, []);
+    },
+    [activeProfileId]
+  );
 
   const handleExportJson = useCallback(() => {
     exportStateAsJson(stateRef.current);
     setSyncNotice('Copia de seguridad en archivo JSON descargada con éxito.');
   }, []);
 
-  const handleImportJson = useCallback(async (file: File) => {
-    try {
-      const imported = await importStateFromJsonFile(file);
-      setState(imported);
-      writeStateToStorage(imported);
-      stateRef.current = imported;
-      setSyncNotice('Copia de seguridad importada con éxito.');
-    } catch (err: unknown) {
-      setSyncNotice(err instanceof Error ? err.message : 'Error al importar archivo JSON.');
-    }
-  }, []);
+  const handleImportJson = useCallback(
+    async (file: File) => {
+      try {
+        const imported = await importStateFromJsonFile(file);
+        const hydrated = hydrateLoadedState(imported, activeProfileId);
+        setState(hydrated);
+        writeStateToStorage(hydrated, activeProfileId);
+        stateRef.current = hydrated;
+        setSyncNotice('Copia de seguridad importada con éxito.');
+      } catch (err: unknown) {
+        setSyncNotice(err instanceof Error ? err.message : 'Error al importar archivo JSON.');
+      }
+    },
+    [activeProfileId]
+  );
 
   const handleCloudSync = useCallback(async () => {
     setCloudSyncing(true);
@@ -582,6 +1062,8 @@ export default function App() {
 
   const activeTopic =
     state.topics.find((t) => t.id === state.activeTopicId) ?? state.topics[0];
+  const activeSpecialtyLabel =
+    SPECIALTIES.find((s) => s.id === state.tribunal.specialty)?.label ?? 'Geografía e Historia';
 
   if (!state.userName) {
     return (
@@ -616,9 +1098,9 @@ export default function App() {
         onOpenAccountsModal={() => setAccountsModalOpen(true)}
       />
 
-      <main className="flex-1 max-w-5xl w-full mx-auto px-4 py-5 pb-16 space-y-4">
+      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 pb-16 space-y-4">
         {syncNotice && (
-          <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
+          <div className="no-print bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
             <span>{syncNotice}</span>
             <button
               type="button"
@@ -630,15 +1112,18 @@ export default function App() {
             </button>
           </div>
         )}
+
         {(state.activeScreen === 1 || state.activeScreen === 2 || state.activeScreen === 3) && (
-          <MilestoneBanner
-            userName={state.userName}
-            topics={state.topics}
-            targetTopics={state.tribunal.targetTopics}
-            streakDays={state.streakDays}
-            dismissedMilestones={state.dismissedMilestones}
-            onDismiss={handleDismissMilestone}
-          />
+          <div className="no-print">
+            <MilestoneBanner
+              userName={state.userName}
+              topics={state.topics}
+              targetTopics={state.tribunal.targetTopics}
+              streakDays={state.streakDays}
+              dismissedMilestones={state.dismissedMilestones}
+              onDismiss={handleDismissMilestone}
+            />
+          </div>
         )}
 
         {state.activeScreen === 1 && (
@@ -650,6 +1135,10 @@ export default function App() {
             streakDays={state.streakDays}
             userName={state.userName}
             onUpdateTribunal={handleUpdateTribunal}
+            onChangeSpecialty={handleChangeSpecialty}
+            onApplyExtractedSyllabus={handleApplyExtractedSyllabus}
+            onUploadLegislationFiles={handleUploadLegislationFiles}
+            onDeleteNormativa={handleDeleteNormativa}
             onToggleNormativa={handleToggleNormativa}
             onNextScreen={() => handleSelectScreen(2)}
             onGoToDashboard={() => handleSelectScreen(3)}
@@ -713,8 +1202,10 @@ export default function App() {
           <ScreenBlankSheet
             blankSheet={state.blankSheet}
             topics={state.topics}
+            specialtyLabel={activeSpecialtyLabel}
             onUpdateBlankSheet={handleUpdateBlankSheet}
             onSaveNow={handleSaveNow}
+            onSaveToTopicVersion={handleSaveBlankSheetToTopic}
             onSwitchBlankSheetTopic={handleSwitchBlankSheetTopic}
             onCompleteReviewSession={handleCompleteReviewSession}
             onGoToWorkspace={handleOpenTopicWorkspace}
