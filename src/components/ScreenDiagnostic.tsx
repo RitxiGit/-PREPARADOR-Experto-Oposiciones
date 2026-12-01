@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   Download,
+  Eye,
   FileText,
   Loader2,
   Plus,
@@ -17,6 +18,7 @@ import {
   Upload,
   X,
 } from 'lucide-react';
+import { NormativaViewerModal } from './NormativaViewerModal';
 import { SPECIALTIES } from '../data/initialData';
 import type { NormativaItem, TopicItem, TribunalConfig } from '../types';
 import {
@@ -124,6 +126,8 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         : 'bg-red-100 text-red-700 border-red-300';
 
   const verifiedCount = normativa.filter((item) => item.verified).length;
+
+  const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
 
   const progressStats = useMemo(() => {
     const selected = topics.filter((t) => t.selected);
@@ -922,84 +926,131 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           <strong className="text-ink">{activeSpecialtyObj.label}</strong>.
         </p>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5 text-xs">
+        {/* Listado único de checks de la normativa foral (3 decretos base + ampliables) */}
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 text-xs">
           {normativa.map((item) => (
             <div
               key={item.id}
-              className={`flex items-start justify-between gap-2 p-2.5 rounded-lg border transition-colors ${
+              className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2.5 ${
                 item.verified
-                  ? 'border-salvia/35 bg-salviaLight/20'
-                  : 'border-dashed border-slate-300 bg-paper/60 opacity-85'
+                  ? 'border-salvia/40 bg-salviaLight/20 shadow-xs'
+                  : 'border-dashed border-slate-300 bg-paper/60 opacity-80'
               }`}
             >
-              <label className="flex items-start gap-2.5 cursor-pointer flex-1 min-w-0">
-                <input
-                  type="checkbox"
-                  checked={item.verified}
-                  onChange={() => onToggleNormativa(item.id)}
-                  className="mt-0.5 accent-salvia rounded w-4 h-4 shrink-0"
-                />
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    <p className={`text-ink truncate ${item.verified ? 'font-bold' : 'font-semibold'}`}>
-                      {item.title}
-                    </p>
-                    {item.isUploaded && (
-                      <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded bg-slateBlueLight text-slateBlue shrink-0">
-                        Subida
+              <div className="space-y-1.5 flex-1 min-w-0">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={item.verified}
+                    onChange={() => onToggleNormativa(item.id)}
+                    className="mt-0.5 accent-salvia rounded w-4 h-4 shrink-0 cursor-pointer"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className={`text-xs ${item.verified ? 'font-bold text-ink' : 'font-semibold text-inkMuted'}`}>
+                        {item.title}
                       </span>
-                    )}
-                  </div>
-                  <p className="text-[11px] text-inkMuted mt-0.5 leading-snug">
-                    {item.description}
-                  </p>
-                  {item.isUploaded && (
-                    <div className="mt-1 flex items-center gap-2 flex-wrap text-[10px]">
-                      <span
-                        className={`font-semibold ${
-                          item.verified ? 'text-salvia' : 'text-amberAlert'
-                        }`}
-                      >
-                        {item.verified ? 'Activa en el temario' : 'Desactivada'}
-                      </span>
-                      {item.fileSize && <span className="text-inkMuted font-mono">({item.fileSize})</span>}
+                      {item.isUploaded ? (
+                        <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-salviaLight text-salvia border border-salvia/30">
+                          {item.fileName ? 'PDF Subido' : 'Subida'}
+                        </span>
+                      ) : (
+                        <span className="text-[8px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slateBlueLight text-slateBlue border border-slateBlue/25">
+                          Oficial
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
-              </label>
+                    <p className="text-[10px] text-inkMuted mt-0.5 leading-snug">
+                      {item.description}
+                    </p>
+                  </div>
+                </label>
 
-              {item.isUploaded && (
-                <div className="flex items-center gap-1 shrink-0">
-                  {item.fileId && (
+                {/* Cajeta destacada para el archivo PDF subido */}
+                {item.fileName && (
+                  <div className="p-1.5 rounded-lg bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between gap-2 text-[9px]">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <FileText className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                      <span className="font-mono text-ink font-semibold truncate" title={item.fileName}>
+                        {item.fileName}
+                      </span>
+                      {item.fileSize && (
+                        <span className="text-inkMuted font-mono shrink-0 text-[8.5px]">
+                          ({item.fileSize})
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setViewingNormativa(item)}
+                        className="px-1.5 py-0.5 rounded bg-slateBlueLight hover:bg-blue-100 text-slateBlue text-[8.5px] font-bold flex items-center gap-0.5 transition-colors cursor-pointer"
+                        title={`Consultar ${item.fileName}`}
+                      >
+                        <Eye className="w-2.5 h-2.5" />
+                        <span>Ver PDF</span>
+                      </button>
+                      {item.fileId && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadNormativa(item)}
+                          className="p-1 rounded text-inkMuted hover:text-slateBlue hover:bg-slate-50 transition-colors cursor-pointer"
+                          title={`Descargar ${item.fileName}`}
+                          aria-label={`Descargar ${item.fileName}`}
+                        >
+                          <Download className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {item.quote && (
+                  <p className="text-[9.5px] text-ink/80 italic bg-white/70 rounded p-1.5 border border-slate-200/60 leading-snug">
+                    &ldquo;{item.quote}&rdquo;
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-200/60 text-[9px]">
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`font-semibold ${
+                      item.verified ? 'text-salvia' : 'text-amberAlert'
+                    }`}
+                  >
+                    {item.verified ? '✓ Activa en el temario' : '○ Desactivada'}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {!item.fileName && (
                     <button
                       type="button"
-                      onClick={() => void handleDownloadNormativa(item)}
-                      title="Descargar documento normativo"
-                      className="p-1 rounded hover:bg-white text-slateBlue transition-colors"
-                      aria-label={`Descargar ${item.title}`}
+                      onClick={() => setViewingNormativa(item)}
+                      className="text-slateBlue font-semibold hover:underline inline-flex items-center gap-0.5 cursor-pointer"
                     >
-                      <Download className="w-3.5 h-3.5" />
+                      <Eye className="w-2.5 h-2.5" />
+                      <span>Ver cita</span>
                     </button>
                   )}
-                  {onDeleteNormativa && (
+                  {item.isUploaded && onDeleteNormativa && (
                     <button
                       type="button"
                       onClick={() => {
-                        if (item.fileId) {
-                          void deletePdfBlob(item.fileId);
-                        }
+                        if (item.fileId) void deletePdfBlob(item.fileId);
                         onDeleteNormativa(item.id);
                         setDiagNotice(`Norma "${item.title}" eliminada.`);
                       }}
-                      title="Eliminar legislación subida"
-                      className="p-1 rounded hover:bg-red-50 text-inkMuted hover:text-red-600 transition-colors"
+                      className="p-1 rounded text-inkMuted hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
+                      title="Eliminar norma"
                       aria-label={`Eliminar ${item.title}`}
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   )}
                 </div>
-              )}
+              </div>
             </div>
           ))}
         </div>
@@ -1051,6 +1102,12 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           </button>
         </div>
       </div>
+      {viewingNormativa && (
+        <NormativaViewerModal
+          item={viewingNormativa}
+          onClose={() => setViewingNormativa(null)}
+        />
+      )}
     </section>
   );
 };

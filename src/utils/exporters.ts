@@ -95,6 +95,89 @@ export async function downloadTopicAsDocx(topic: TopicItem, specialtyLabel: stri
   URL.revokeObjectURL(url);
 }
 
+export async function downloadBoxTextAsDocx(
+  boxTitle: string,
+  htmlContent: string,
+  fileNamePrefix: string
+): Promise<void> {
+  const zip = new JSZip();
+
+  zip.file(
+    '[Content_Types].xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`
+  );
+
+  zip.file(
+    '_rels/.rels',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`
+  );
+
+  const plainText = stripHtmlToPlainText(htmlContent);
+  const dateLabel = new Date().toLocaleDateString('es-ES');
+
+  const paragraphs: string[] = [
+    paragraphXml(boxTitle, { bold: true, sizeHalfPt: 26, color: '1E3A8A', spaceAfter: 80 }),
+    paragraphXml(`OpoNavarra Studio · ${dateLabel}`, { sizeHalfPt: 16, color: '64748B', spaceAfter: 160 }),
+    ...plainText.split('\n').map((line) =>
+      paragraphXml(line, { sizeHalfPt: 22, spaceAfter: line.trim() ? 100 : 40 })
+    ),
+  ];
+
+  zip.file(
+    'word/document.xml',
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    ${paragraphs.join('\n')}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`
+  );
+
+  const blob = await zip.generateAsync({
+    type: 'blob',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  });
+
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${fileNamePrefix}.docx`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
+export function downloadBoxTextAsTxt(
+  boxTitle: string,
+  htmlContent: string,
+  fileNamePrefix: string
+): void {
+  const plainText = stripHtmlToPlainText(htmlContent);
+  const content = `${boxTitle}\n${'='.repeat(Math.min(60, boxTitle.length || 20))}\n\n${plainText}\n`;
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = `${fileNamePrefix}.txt`;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  URL.revokeObjectURL(url);
+}
+
 export async function downloadBlankSheetAsDocx(
   titleText: string,
   recallHtmlOrText: string,
@@ -192,4 +275,3 @@ export function downloadBlankSheetAsTxt(titleText: string, recallHtmlOrText: str
   document.body.removeChild(anchor);
   URL.revokeObjectURL(url);
 }
-

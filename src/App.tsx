@@ -210,17 +210,63 @@ function writeStateToStorage(nextState: AppState): void {
   }
 }
 
+function matchBaseNormativa(base: NormativaItem, uploaded: NormativaItem): boolean {
+  const normCode = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const baseC = normCode(base.code);
+  const upC = normCode(uploaded.code);
+  const upF = normCode(uploaded.fileName || '');
+  const upT = normCode(uploaded.title || '');
+
+  // 67/2022
+  if (baseC.includes('672022') || base.id === 'df-67-2022') {
+    return upC.includes('672022') || upF.includes('672022') || upF.includes('df67') || upT.includes('672022');
+  }
+  // 64/2022
+  if (baseC.includes('642022') || base.id === 'of-64-2022') {
+    return upC.includes('642022') || upF.includes('642022') || upF.includes('df64') || upF.includes('of64') || upT.includes('642022');
+  }
+  // 72/2021
+  if (baseC.includes('722021') || base.id === 'df-72-2021') {
+    return upC.includes('722021') || upF.includes('722021') || upF.includes('df72') || upT.includes('722021');
+  }
+  return false;
+}
+
 function mergeNormativaWithUploaded(
   baseNormativa: NormativaItem[],
   uploadedNormativas: NormativaItem[],
   specialty: SpecialtyId
 ): NormativaItem[] {
   const officialOnly = baseNormativa.filter((n) => !n.isUploaded);
-  const uploadedForSpecialty = uploadedNormativas.map((item) => ({
-    ...item,
-    verified: item.activeBySpecialty?.[specialty] ?? item.verified ?? true,
-  }));
-  return [...officialOnly, ...uploadedForSpecialty];
+  const consumedUploadedIds = new Set<string>();
+
+  // Attach uploaded PDF to base official decree if matched
+  const mergedOfficial = officialOnly.map((base) => {
+    const matched = uploadedNormativas.find(
+      (up) => !consumedUploadedIds.has(up.id) && matchBaseNormativa(base, up)
+    );
+    if (matched) {
+      consumedUploadedIds.add(matched.id);
+      return {
+        ...base,
+        isUploaded: true,
+        fileId: matched.fileId,
+        fileName: matched.fileName,
+        fileSize: matched.fileSize,
+        verified: matched.verified ?? base.verified,
+      };
+    }
+    return base;
+  });
+
+  const remainingUploaded = uploadedNormativas
+    .filter((item) => !consumedUploadedIds.has(item.id))
+    .map((item) => ({
+      ...item,
+      verified: item.activeBySpecialty?.[specialty] ?? item.verified ?? true,
+    }));
+
+  return [...mergedOfficial, ...remainingUploaded];
 }
 
 function hydrateLoadedState(parsed: Partial<AppState>): AppState {
@@ -240,10 +286,14 @@ function hydrateLoadedState(parsed: Partial<AppState>): AppState {
 
   const rawNormativa =
     Array.isArray(parsed.normativa) && parsed.normativa.length > 0
-      ? parsed.normativa
+      ? parsed.normativa.filter((n) => !n.isUploaded)
       : fallback.normativa;
 
-  const mergedNormativa = mergeNormativaWithUploaded(rawNormativa, uploaded, spec);
+  const mergedNormativa = mergeNormativaWithUploaded(
+    rawNormativa.length > 0 ? rawNormativa : fallback.normativa,
+    uploaded,
+    spec
+  );
 
   const validScreen: ScreenId =
     parsed.activeScreen === 1 ||
