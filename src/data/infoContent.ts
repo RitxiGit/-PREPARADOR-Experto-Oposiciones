@@ -10,7 +10,7 @@ export const INFO_GUIDES: Record<string, InfoGuideItem> = {
     subtitle: 'Gestión documental y normativa de Navarra',
     content: [
       'Esta sección centraliza todas las fuentes bibliográficas, legislativas y curriculares específicas de Navarra (Decretos Forales de currículo LOMLOE, Órdenes Forales de evaluación y atención a la diversidad).',
-      'Puedes añadir ficheros PDF locales o importar directamente desde Google Drive. El sistema guarda todos los archivos en la base de datos de Firebase para que no los pierdas y los puedas consultar en cualquier momento.',
+      'Puedes añadir ficheros PDF locales. El sistema guarda los documentos localmente en este navegador para que los puedas consultar en cualquier momento.',
     ],
   },
   pdfOfficial: {
@@ -20,24 +20,6 @@ export const INFO_GUIDES: Record<string, InfoGuideItem> = {
       'Al adjuntar o seleccionar el PDF del tema oficial, la inteligencia artificial analiza el documento, extrae los epígrafes clave y autocompleta de forma automática las Cajas 1 a 4 con un enfoque riguroso y adaptado a la convocatoria de Navarra.',
       'El contenido se genera respetando la información que tú has aportado en el PDF y complementándola con la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021).',
       'Puedes reintentar el análisis en cualquier momento o ajustar manualmente cualquier epígrafe según tus preferencias de estudio y esquema personal.',
-    ],
-  },
-  databaseFiles: {
-    title: 'Almacenamiento de Archivos en la Base de Datos',
-    subtitle: 'Cada usuario accede exclusivamente a sus propios ficheros',
-    content: [
-      'Todos los documentos PDF y archivos que subes a la aplicación se guardan de forma permanente y segura en la base de datos de Firebase Firestore.',
-      'El sistema fragmenta y almacena los archivos en tu espacio personal en la nube (/users/{userId}/files). Esto garantiza que si hay dos usuarios y dos temarios diferentes (por ejemplo, Geografía e Historia y Sistemas Informáticos), cada uno mantenga su información 100% aislada e inaccesible para otros.',
-      'Puedes acceder a tus archivos guardados desde cualquier ordenador o dispositivo al iniciar sesión con tu cuenta.',
-    ],
-  },
-  multiUser: {
-    title: 'Gestión Multi-Usuario y Dos Temarios',
-    subtitle: 'Espacios de trabajo independientes para cada opositor',
-    content: [
-      'Esta aplicación está preparada para que convivan dos usuarios con especialidades y temarios totalmente diferentes (por ejemplo, Geografía e Historia para Secundaria y Técnico en Sistemas Informáticos para FP).',
-      'Cada usuario tiene su propio perfil, sus propios temas redactados, sus fuentes PDF y sus versiones guardadas.',
-      'Puedes alternar entre usuarios fácilmente o iniciar sesión con tu cuenta de Google de Educación Navarra para sincronizar tu base de datos en tiempo real.',
     ],
   },
   caja1: {
@@ -85,7 +67,7 @@ export const INFO_GUIDES: Record<string, InfoGuideItem> = {
     subtitle: 'Coherencia y ahorro del 30% de esfuerzo memorístico',
     content: [
       'La optimización de bloque agrupa temas afines compartiendo una misma línea introductoria (Caja 1) y conclusiva común (Caja 3).',
-      'De esta manera, en lugar de memorizar 72 introducciones distintas, memorizas únicamente una introducción por bloque (por ejemplo, Bloque Geografía Física o Bloque Redes Locales), manteniendo intacto el desarrollo científico de cada tema.',
+      'De esta manera, en lugar de memorizar 72 introducciones distintas, memorizas únicamente una introducción por bloque (por ejemplo, Geografía Física o Historia Medieval y Fueros), manteniendo intacto el desarrollo científico de cada tema.',
     ],
   },
   aiFeedback: {
@@ -111,26 +93,12 @@ export const INFO_GUIDES: Record<string, InfoGuideItem> = {
       'Tanto las pestañas como los botones de cargar y guardar son totalmente clicables para recuperar cualquier borrador previo en un solo clic.',
     ],
   },
-  cloudSync: {
-    title: 'Sincronización Cloud con Firebase Firestore',
-    subtitle: 'Tus datos y archivos seguros en la base de datos',
-    content: [
-      'Toda tu información (temas, resúmenes, mnemotecnias, configuraciones y ficheros PDF subidos) se sincroniza en tu base de datos de Firebase Firestore bajo tu identificador único de usuario.',
-      'Esto garantiza persistencia total aunque cambies de ordenador, borres la caché del navegador o trabajes en equipo con otro opositor.',
-    ],
-  },
-  googleDrive: {
-    title: 'Integración con Google Drive',
-    subtitle: 'Acceso directo a tus documentos y temarios',
-    content: [
-      'Conecta tu cuenta de Google Drive para explorar, seleccionar e importar PDFs directamente desde tu nube sin necesidad de descargarlos previamente a tu equipo local.',
-    ],
-  },
+
   probability: {
     title: 'Probabilidad Hipergeométrica y "Sweet Spot"',
     subtitle: 'Cálculo matemático exacto para tu tribunal',
     content: [
-      'Calcula la probabilidad matemática real de que al extraer las bolas del sorteo (normalmente 5 bolas de 72 temas en Secundaria o 65 en FP), salga al menos un tema de los que llevas preparados.',
+      'Calcula la probabilidad matemática real de que al extraer las bolas del sorteo (5 bolas sobre los 72 temas oficiales de Geografía e Historia en Secundaria, o sobre el total de temas del JSON cargado), salga al menos un tema de los que llevas preparados.',
       'El "Sweet Spot" te indica el número óptimo de temas a estudiar para maximizar tus opciones (por encima del 90%) sin sobrecargar innecesariamente tu tiempo de estudio.',
     ],
   },
@@ -138,11 +106,11 @@ export const INFO_GUIDES: Record<string, InfoGuideItem> = {
     title: 'Normativa Foral de Navarra',
     subtitle: 'Marco legal imprescindible ante el tribunal',
     content: [
-      'En las oposiciones de Navarra, citar con exactitud la normativa foral es un criterio diferenciador:',
-      '• Decreto Foral 67/2022: Currículo de Secundaria Obligatoria.',
+      'En las oposiciones de Geografía e Historia en Navarra, citar con exactitud la normativa foral es un criterio diferenciador:',
+      '• Decreto Foral 67/2022: Currículo de Educación Secundaria Obligatoria en la Comunidad Foral de Navarra.',
       '• Orden Foral 64/2022: Regulación de la evaluación continua y formativa.',
       '• Decreto Foral 72/2021: Marco de inclusión educativa, DUA y coordinación con el CREENA.',
-      '• En FP: Ley Orgánica 3/2022 y normativa foral de ciclos formativos de grado medio y superior.',
+      '• Ley Foral 14/2020 y normativa específica que cargues en tu panel inicial.',
     ],
   },
 };

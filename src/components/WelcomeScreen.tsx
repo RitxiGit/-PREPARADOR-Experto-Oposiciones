@@ -30,7 +30,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSubmitName }) =>
               </span>
             </div>
             <p className="text-xs text-inkMuted mt-0.5">
-              Secundaria y FP · Cuaderno de Rendimiento
+              Geografía e Historia (Secundaria) · Cuaderno de Rendimiento
             </p>
           </div>
         </div>

@@ -1,4 +1,9 @@
+import { BOE_226_GEOGRAFIA_HISTORIA } from '../data/boe226Data';
 import type { SpecialtyId, TopicItem } from '../types';
+import { safePostApiJson } from './pdfSummarize';
+import { computeSweetSpot } from './probability';
+import { buildRecommendedSynergySelection, getTopicSynergyInfo } from './synergyEngine';
+import { formatExactTimestamp } from './versionHistory';
 
 export interface ExtractedSyllabusTopic {
   number: string;
@@ -33,17 +38,14 @@ function normalizeBlockHeading(line: string): string | null {
 
 export function parseSyllabusTextToTopics(
   rawText: string,
-  specialty: SpecialtyId
+  _specialty: SpecialtyId = 'geografia-historia'
 ): ExtractedSyllabusResult {
   const lines = rawText
     .split(/\r?\n/)
     .map((l) => l.replace(/\s+/g, ' ').trim())
     .filter((l) => l.length >= 4 && l.length <= 240);
 
-  let currentBlock =
-    specialty === 'sistemas-informaticos'
-      ? 'Sistemas y Redes (Temario Subido)'
-      : 'Temario Oficial Subido';
+  let currentBlock = 'Geografía e Historia (Temario Subido)';
 
   const seenNumbers = new Set<string>();
   const topics: ExtractedSyllabusTopic[] = [];
@@ -67,7 +69,11 @@ export function parseSyllabusTextToTopics(
         const title = temaMatch[2].trim().replace(/\s*\.{3,}\s*\d*$/, '');
         if (title.length >= 4 && !seenNumbers.has(num)) {
           seenNumbers.add(num);
-          topics.push({ number: num, title, block: currentBlock });
+          const resolvedBlock =
+            currentBlock === 'Geografía e Historia (Temario Subido)'
+              ? inferGeografiaHistoriaBlock(num, title, undefined, 72)
+              : currentBlock;
+          topics.push({ number: num, title, block: resolvedBlock });
         }
       }
       continue;
@@ -127,19 +133,73 @@ function collectStringsFromJson(node: unknown, out: string[]): void {
   }
 }
 
+function inferGeografiaHistoriaBlock(
+  num: string,
+  title: string,
+  explicitBlock: unknown,
+  _totalCount: number
+): string {
+  if (typeof explicitBlock === 'string' && explicitBlock.trim()) {
+    return explicitBlock.trim();
+  }
+  const n = parseInt(num, 10);
+  if (Number.isFinite(n)) {
+    if (n >= 1 && n <= 19) return 'Geografía';
+    if (n >= 20 && n <= 54) return 'Historia';
+    if (n >= 55 && n <= 65) return 'Historia del Arte';
+    if (n >= 66 && n <= 72) return 'Mundo Actual y Sociedad';
+  }
+  const lower = title.toLowerCase();
+  if (/\barte\b|románico|gótico|neoclasicismo|romanticismo|realismo|impresionismo|postimpresionismo|vanguardias artísticas/.test(lower)) {
+    return 'Historia del Arte';
+  }
+  if (/relieve|clima|hidrografía|biogeográf|tierra|cartográf|bioclimátic|medioambient|riesgos naturales|población|demográf|rural|agrario|pesquera|industria|terciari|turismo|ciudad|urban|territorial|unión europea|migratori/.test(lower)) {
+    return 'Geografía';
+  }
+  if (/mundo actual|globalización|transición|franquismo|república|guerra civil|restauración|primo de rivera/.test(lower)) {
+    return 'Mundo Actual y Sociedad';
+  }
+  const boeFallback = BOE_226_GEOGRAFIA_HISTORIA.find((b) => b.n === num);
+  return boeFallback?.block ?? 'Historia';
+}
+
 export function parseSyllabusJsonToTopics(
   rawText: string,
-  specialty: SpecialtyId
+  specialty: SpecialtyId = 'geografia-historia'
 ): ExtractedSyllabusResult {
-  const defaultBlock =
-    specialty === 'sistemas-informaticos'
-      ? 'Sistemas y Redes (JSON)'
-      : 'Temario Oficial (JSON)';
+  const defaultBlock = 'Geografía e Historia (JSON)';
 
   try {
     const parsed: unknown = JSON.parse(rawText);
     const collected: ExtractedSyllabusTopic[] = [];
     const seen = new Set<string>();
+
+    let rootSpecialtyTitle = '';
+    let rawList: unknown[] = [];
+
+    if (Array.isArray(parsed)) {
+      rawList = parsed;
+    } else if (parsed && typeof parsed === 'object') {
+      const root = parsed as Record<string, unknown>;
+      rootSpecialtyTitle = String(
+        (Array.isArray(root.contenido) ? root.titulo : undefined) ??
+          root.especialidad ??
+          root.titulo_especialidad ??
+          root.specialty ??
+          ''
+      ).trim();
+      const candidateList =
+        (Array.isArray(root.contenido) ? root.contenido : undefined) ??
+        root.temas ??
+        root.topics ??
+        root.temario ??
+        root.items ??
+        root.data ??
+        root.records;
+      rawList = Array.isArray(candidateList) ? candidateList : [];
+    }
+
+    const totalCount = Array.isArray(rawList) ? rawList.length : 0;
 
     const pushTopic = (numRaw: unknown, titleRaw: unknown, blockRaw: unknown, idx: number) => {
       const title =
@@ -150,41 +210,23 @@ export function parseSyllabusJsonToTopics(
       const number = extractNumberStr(numRaw, idx);
       if (seen.has(number)) return;
       seen.add(number);
-      const block =
-        typeof blockRaw === 'string' && blockRaw.trim() ? blockRaw.trim() : defaultBlock;
+      const block = inferGeografiaHistoriaBlock(number, title, blockRaw, totalCount) || rootSpecialtyTitle || defaultBlock;
       collected.push({ number, title, block });
     };
 
-    const inspectArray = (arr: unknown[], blockOverride?: string) => {
-      arr.forEach((item, idx) => {
-        if (typeof item === 'string') {
-          const m = item.match(/^(?:TEMA|Tema)?\s*(\d{1,3})\s*[:.\-–—)]?\s*(.+)$/);
-          if (m && m[2]) {
-            pushTopic(m[1], m[2], blockOverride || defaultBlock, idx);
-          } else {
-            pushTopic(idx + 1, item, blockOverride || defaultBlock, idx);
-          }
-        } else if (item && typeof item === 'object') {
-          const obj = item as Record<string, unknown>;
-          const numVal = obj.number ?? obj.n ?? obj.num ?? obj.numero ?? obj.tema ?? obj.id;
-          const titleVal = obj.title ?? obj.titulo ?? obj.nombre ?? obj.name ?? obj.epigrafe;
-          const blockVal =
-            obj.block ?? obj.bloque ?? obj.modulo ?? obj.area ?? blockOverride ?? defaultBlock;
-          pushTopic(numVal, titleVal, blockVal, idx);
-        }
+    if (Array.isArray(rawList)) {
+      rawList.forEach((item, idx) => {
+        if (!item || typeof item !== 'object') return;
+        const obj = item as Record<string, unknown>;
+        const numVal = obj.tema ?? obj.number ?? obj.n ?? obj.numero ?? obj.num ?? obj.id;
+        const titleVal = obj.titulo ?? obj.title ?? obj.nombre ?? obj.name ?? obj.epigrafe;
+        const blockVal = obj.bloque ?? obj.block ?? obj.modulo ?? obj.area;
+        pushTopic(numVal, titleVal, blockVal, idx);
       });
-    };
+    }
 
-    if (Array.isArray(parsed)) {
-      inspectArray(parsed);
-    } else if (parsed && typeof parsed === 'object') {
+    if (collected.length === 0 && parsed && typeof parsed === 'object') {
       const root = parsed as Record<string, unknown>;
-      const directList =
-        root.topics ?? root.temario ?? root.temas ?? root.items ?? root.data ?? root.records;
-      if (Array.isArray(directList)) {
-        inspectArray(directList);
-      }
-
       const blocksArr = root.bloques ?? root.blocks;
       if (Array.isArray(blocksArr)) {
         for (const blk of blocksArr) {
@@ -195,17 +237,18 @@ export function parseSyllabusJsonToTopics(
             );
             const inner = bObj.topics ?? bObj.temas ?? bObj.items;
             if (Array.isArray(inner)) {
-              inspectArray(inner, bName);
+              inner.forEach((item, idx) => {
+                if (item && typeof item === 'object') {
+                  const obj = item as Record<string, unknown>;
+                  pushTopic(
+                    obj.number ?? obj.n ?? obj.numero ?? obj.num,
+                    obj.titulo ?? obj.title ?? obj.nombre,
+                    bName,
+                    idx
+                  );
+                }
+              });
             }
-          }
-        }
-      }
-
-      // Support dictionary format: { "Geografía Física": ["Tema 1...", ...] }
-      if (collected.length === 0) {
-        for (const [key, val] of Object.entries(root)) {
-          if (Array.isArray(val)) {
-            inspectArray(val, key);
           }
         }
       }
@@ -220,14 +263,13 @@ export function parseSyllabusJsonToTopics(
       };
     }
 
-    // Fallback: flatten JSON strings and parse as text
     const lines: string[] = [];
     collectStringsFromJson(parsed, lines);
     if (lines.length > 0) {
       return parseSyllabusTextToTopics(lines.join('\n'), specialty);
     }
   } catch {
-    // Fallback to plain-text parsing if malformed JSON
+    // Fallback
   }
 
   return parseSyllabusTextToTopics(rawText, specialty);
@@ -264,41 +306,37 @@ export async function extractSyllabusFromUploadedFile(
     return parseSyllabusTextToTopics(text, specialty);
   }
 
-  // Try backend extraction (local PDF decompression + optional AI structuring)
   try {
     const pdfBase64 = await blobToBase64(file);
-    const response = await fetch('/api/extract-syllabus-titles', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    const data = await safePostApiJson<{
+      topics?: ExtractedSyllabusTopic[];
+      rawText?: string;
+      epigraphs?: string[];
+    }>(
+      '/api/extract-syllabus-titles',
+      {
         fileName: file.name,
         pdfBase64,
         specialty,
-      }),
-    });
-    if (response.ok) {
-      const data = (await response.json()) as {
-        topics?: ExtractedSyllabusTopic[];
-        rawText?: string;
-        epigraphs?: string[];
+      },
+      'Error al extraer títulos del temario PDF.'
+    );
+    if (Array.isArray(data.topics) && data.topics.length > 0) {
+      return {
+        topics: data.topics,
+        epigraphs:
+          Array.isArray(data.epigraphs) && data.epigraphs.length > 0
+            ? data.epigraphs
+            : data.topics.slice(0, 5).map((t) => `Tema ${t.number}: ${t.title}`),
+        detectedTotal: data.topics.length,
       };
-      if (Array.isArray(data.topics) && data.topics.length > 0) {
-        return {
-          topics: data.topics,
-          epigraphs:
-            Array.isArray(data.epigraphs) && data.epigraphs.length > 0
-              ? data.epigraphs
-              : data.topics.slice(0, 5).map((t) => `Tema ${t.number}: ${t.title}`),
-          detectedTotal: data.topics.length,
-        };
-      }
-      if (data.rawText) {
-        const parsed = parseSyllabusTextToTopics(data.rawText, specialty);
-        if (parsed.topics.length > 0) return parsed;
-      }
+    }
+    if (data.rawText) {
+      const parsed = parseSyllabusTextToTopics(data.rawText, specialty);
+      if (parsed.topics.length > 0) return parsed;
     }
   } catch {
-    // Fallback to local slice parsing below
+    // Fallback
   }
 
   try {
@@ -347,11 +385,7 @@ export function parseUploadedLegislationJsonEntries(
         .slice(0, 300);
 
       if (!title && !code) return null;
-      const scopeRaw = obj.specialtyScope ?? obj.especialidad;
-      const specialtyScope: SpecialtyId | 'all' =
-        scopeRaw === 'geografia-historia' || scopeRaw === 'sistemas-informaticos'
-          ? scopeRaw
-          : 'all';
+      const specialtyScope: SpecialtyId | 'all' = 'geografia-historia';
 
       return { code: code || title.slice(0, 28), title, description, quote, specialtyScope };
     };
@@ -417,15 +451,12 @@ export async function parseUploadedLegislationFile(file: File): Promise<ParsedLe
       snippet = lines.slice(0, 2).join(' ').slice(0, 220);
     } else {
       const pdfBase64 = await blobToBase64(file);
-      const res = await fetch('/api/extract-pdf-snippet', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pdfBase64, fileName: file.name }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { snippet?: string; code?: string };
-        if (data.snippet) snippet = data.snippet.slice(0, 220);
-      }
+      const data = await safePostApiJson<{ snippet?: string; code?: string }>(
+        '/api/extract-pdf-snippet',
+        { pdfBase64, fileName: file.name },
+        'Error al extraer fragmento PDF.'
+      );
+      if (data.snippet) snippet = data.snippet.slice(0, 220);
     }
   } catch {
     // fallback gracefully
@@ -437,7 +468,7 @@ export async function parseUploadedLegislationFile(file: File): Promise<ParsedLe
       title: cleanName || file.name,
       description:
         snippet ||
-        `Documento legislativo "${file.name}" cargado en la aplicación y disponible para activar según especialidad.`,
+        `Documento legislativo "${file.name}" cargado en la aplicación y disponible para Geografía e Historia (Secundaria).`,
       quote:
         snippet ||
         `${detectedCode}: Referencia normativa cargada desde "${file.name}" aplicable en la Comunidad Foral de Navarra.`,
@@ -453,51 +484,68 @@ export function parseTopicsJsonFile(
   try {
     const parsed: unknown = JSON.parse(rawText);
     let rawArray: unknown[] = [];
+    let specialtyTitle = 'Geografía e Historia';
 
     if (Array.isArray(parsed)) {
       rawArray = parsed;
     } else if (parsed && typeof parsed === 'object') {
       const root = parsed as Record<string, unknown>;
-      if (Array.isArray(root.topics)) rawArray = root.topics;
-      else if (Array.isArray(root.temas)) rawArray = root.temas;
-      else if (Array.isArray(root.temario)) rawArray = root.temario;
-      else if (root.title || root.titulo || root.intro || root.body || root.desarrollo) {
-        rawArray = [root];
+      if (Array.isArray(root.contenido)) {
+        rawArray = root.contenido;
+        specialtyTitle = String(
+          root.titulo ?? root.especialidad ?? root.titulo_especialidad ?? root.specialty ?? 'Geografía e Historia'
+        ).trim();
+      } else {
+        specialtyTitle = String(
+          root.especialidad ?? root.titulo_especialidad ?? root.specialty ?? 'Geografía e Historia'
+        ).trim();
+        if (Array.isArray(root.temas)) rawArray = root.temas;
+        else if (Array.isArray(root.topics)) rawArray = root.topics;
+        else if (Array.isArray(root.temario)) rawArray = root.temario;
+        else if (root.titulo || root.title || root.contenido || root.body) {
+          rawArray = [root];
+        }
       }
     }
 
     if (rawArray.length === 0) return null;
 
-    const nowLabel = new Date().toLocaleString('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    const nowLabel = formatExactTimestamp();
 
+    const totalCount = rawArray.length;
     const converted: TopicItem[] = [];
+    const seenNumbers = new Set<string>();
+    const explicitSelectedIds = new Set<string>();
+    const explicitSynergyIds = new Set<string>();
+
     rawArray.forEach((item, idx) => {
       if (!item || typeof item !== 'object') return;
       const obj = item as Record<string, unknown>;
-      const title = String(obj.title ?? obj.titulo ?? obj.nombre ?? '').trim();
+      const rawTitle = String(obj.titulo ?? obj.title ?? obj.nombre ?? '').trim();
+      const title = rawTitle.replace(/^(?:TEMA|Tema)\s*\d+\s*[:.\-–—]?\s*/i, '').trim();
       if (!title) return;
 
-      const num = extractNumberStr(obj.number ?? obj.n ?? obj.numero ?? obj.num, idx);
-      const block = String(obj.block ?? obj.bloque ?? 'Temario Importado JSON').trim();
+      const num = extractNumberStr(obj.tema ?? obj.number ?? obj.n ?? obj.numero ?? obj.num, idx);
+      if (seenNumbers.has(num)) return;
+      seenNumbers.add(num);
+
+      const block = inferGeografiaHistoriaBlock(num, title, obj.bloque ?? obj.block, totalCount);
+      const contenido = String(obj.contenido ?? obj.body ?? obj.desarrollo ?? obj.content ?? '').trim();
+
       const intro = String(
-        obj.intro ?? obj.introduccion ?? `Introducción curricular de "${title}" (${defaultNormativaCode}).`
+        obj.intro ??
+          obj.introduccion ??
+          `El estudio de "${title}" constituye un eje curricular esencial en Geografía e Historia (Secundaria) conforme al Decreto Foral 67/2022 de Navarra.`
       );
-      const body = String(
-        obj.body ??
-          obj.desarrollo ??
-          obj.contenido ??
-          obj.content ??
-          `Desarrollo estructurado del tema "${title}".`
-      );
+      const body =
+        contenido ||
+        String(
+          obj.body ?? obj.desarrollo ?? `Desarrollo científico y base de conocimiento de "${title}".`
+        );
       const conclusion = String(
         obj.conclusion ??
           obj.cierre ??
-          `Conclusión y aplicación didáctica en el aula de Navarra (${defaultNormativaCode}).`
+          `Conclusión y Situación de Aprendizaje en el aula de Navarra para "${title}" (${defaultNormativaCode}, DUA DF 72/2021).`
       );
 
       const rawMnemonics = Array.isArray(obj.mnemonics)
@@ -514,43 +562,45 @@ export function parseTopicsJsonFile(
         }))
         .filter((m) => m.detail);
 
+      const id = typeof obj.id === 'string' && obj.id ? obj.id : `tema-${num}`;
+      if (obj.selected !== undefined) explicitSelectedIds.add(id);
+      if (typeof obj.synergyLabel === 'string' || typeof obj.synergyWith === 'string') {
+        explicitSynergyIds.add(id);
+      }
+
       converted.push({
-        id: typeof obj.id === 'string' && obj.id ? obj.id : `tema-json-${num}-${Date.now()}-${idx}`,
+        id,
         number: num,
         title,
         block,
-        status:
-          obj.status === 'ready' || obj.status === 'drafting' || obj.status === 'pending'
-            ? obj.status
-            : body.length > 250
-              ? 'ready'
-              : 'drafting',
+        status: contenido.length > 150 ? 'ready' : contenido.length > 0 ? 'drafting' : 'pending',
         synergyWith: typeof obj.synergyWith === 'string' ? obj.synergyWith : null,
-        synergyLabel: typeof obj.synergyLabel === 'string' ? obj.synergyLabel : 'Importado JSON',
-        isNavarraSpecific: Boolean(obj.isNavarraSpecific),
-        tanda:
-          obj.tanda === 1 || obj.tanda === 2 || obj.tanda === 3 || obj.tanda === 4
-            ? obj.tanda
-            : 1,
-        selected: obj.selected !== false,
+        synergyLabel: typeof obj.synergyLabel === 'string' ? obj.synergyLabel : null,
+        isNavarraSpecific: Boolean(obj.isNavarraSpecific) || /navarr|fuero/i.test(`${title} ${contenido}`),
+        tanda: idx < 7 ? 1 : idx < 14 ? 2 : idx < 21 ? 3 : 4,
+        selected: obj.selected !== undefined ? Boolean(obj.selected) : false,
         normativaCode: String(obj.normativaCode ?? obj.normativa ?? defaultNormativaCode),
         aulaApplication: String(
           obj.aulaApplication ?? `Situación de Aprendizaje en Navarra para ${title}.`
         ),
         tribunalTip: String(
-          obj.tribunalTip ?? `Vincula los contenidos con ${defaultNormativaCode} y medidas DUA.`
+          obj.tribunalTip ?? `Vincula los contenidos con ${defaultNormativaCode} y medidas DUA (DF 72/2021).`
         ),
         intro,
         body,
         conclusion,
+        jsonContent: contenido || undefined,
         versions: [
           {
             id: `ver-json-${Date.now()}-${idx}`,
-            label: `v1 · Importado desde ${fileName}`,
+            versionNumber: 1,
+            originLabel: 'Base JSON',
+            label: `v1 · Base JSON (${fileName})`,
             createdAt: nowLabel,
             intro,
             body,
             conclusion,
+            mnemonics: mnemonics.map((m) => ({ ...m })),
           },
         ],
         mnemonics,
@@ -568,7 +618,37 @@ export function parseTopicsJsonFile(
       });
     });
 
-    return converted.length > 0 ? converted : null;
+    converted.sort((a, b) => Number(a.number) - Number(b.number));
+    if (converted.length === 0) return null;
+
+    const sweetGoal =
+      converted.length <= 26
+        ? converted.length
+        : Math.min(converted.length, Math.max(1, computeSweetSpot(converted.length, 5).sweetTopics));
+    const rec = buildRecommendedSynergySelection(converted, sweetGoal);
+
+    const enriched = converted.map((t) => {
+      const syn = getTopicSynergyInfo(t, converted);
+      const useRecommendedSelection = !explicitSelectedIds.has(t.id);
+      const useRecommendedSynergy = !explicitSynergyIds.has(t.id);
+      return {
+        ...t,
+        selected: useRecommendedSelection ? rec.selectedIds.has(t.id) : t.selected,
+        tanda: useRecommendedSelection ? rec.recommendedTandas.get(t.id) ?? t.tanda : t.tanda,
+        synergyWith: useRecommendedSynergy
+          ? syn.connectedTopics.slice(0, 2).map((c) => `Tema ${c.number}`).join(' y ') || null
+          : t.synergyWith,
+        synergyLabel: useRecommendedSynergy
+          ? syn.isSynergy2x1
+            ? 'Sinergia 2x1'
+            : t.isNavarraSpecific
+              ? 'Navarra Específico'
+              : null
+          : t.synergyLabel,
+      };
+    });
+
+    return enriched;
   } catch {
     return null;
   }

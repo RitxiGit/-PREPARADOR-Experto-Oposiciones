@@ -1,6 +1,6 @@
 {
   "name": "OpoNavarra Studio",
-  "description": "Cuaderno de rendimiento y planificación estratégica 100% local para opositores de Secundaria y FP en Navarra.",
+  "description": "Cuaderno de rendimiento y planificación estratégica para opositores de Geografía e Historia (Secundaria) en Navarra.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

@@ -48,7 +48,8 @@ export async function downloadTopicAsDocx(topic: TopicItem, specialtyLabel: stri
   );
 
   const plainIntro = stripHtmlToPlainText(topic.intro);
-  const plainBody = stripHtmlToPlainText(topic.body);
+  const rawPlainBody = stripHtmlToPlainText(topic.body).trim();
+  const plainBody = rawPlainBody || stripHtmlToPlainText(topic.jsonContent ?? '');
   const plainConclusion = stripHtmlToPlainText(topic.conclusion);
 
   const paragraphs: string[] = [

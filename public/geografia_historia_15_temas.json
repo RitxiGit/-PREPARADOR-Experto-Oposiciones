@@ -1,0 +1,80 @@
+{
+  "titulo": "Geografía e historia",
+  "contenido": [
+    {
+      "tema": 1,
+      "titulo": "El relieve peninsular y sus unidades morfoestructurales",
+      "contenido": "El análisis del espacio geográfico peninsular constituye el eje vertebrador de la Geografía Física en la Educación Secundaria Obligatoria. Conforme al Decreto Foral 67/2022 por el que se establece el currículo de la ESO en Navarra, la comprensión de las grandes unidades morfoestructurales (zócalo herciniano de la Meseta, cordilleras alpinas como los Pirineos y depresiones terciarias como el Ebro) permite al alumnado interpretar el territorio como un sistema vivo."
+    },
+    {
+      "tema": 2,
+      "titulo": "Los climas de España y su diversidad biogeográfica",
+      "contenido": "El mosaico climático y biogeográfico de la Península Ibérica responde a su posición latitudinal en la zona templada y a la disposición periférica del relieve. Siguiendo el Decreto Foral 67/2022, analizar la dinámica atmosférica (frente polar, anticiclón de las Azores y gota fría) permite comprender la transición navarra entre el dominio oceánico septentrional y el mediterráneo continentalizado de la Ribera."
+    },
+    {
+      "tema": 3,
+      "titulo": "La hidrografía española: vertientes, regímenes fluviales y recursos",
+      "contenido": "La red hidrográfica peninsular sintetiza la estrecha dependencia entre el armazón morfoestructural y la dinámica climática. Estudiar las cuencas cantábrica, atlántica y mediterránea, junto al régimen nival-pluvial de los ríos pirenaico-navarros (Arga, Aragón, Ebro), capacita al alumnado para valorar la gestión sostenible del agua."
+    },
+    {
+      "tema": 4,
+      "titulo": "La Tierra en el universo y la representación cartográfica",
+      "contenido": "La representación cartográfica constituye el lenguaje instrumental por excelencia de la ciencia geográfica. Bajo el Decreto Foral 67/2022, la alfabetización espacial mediante escalas, proyecciones, coordenadas geográficas y Sistemas de Información Geográfica (SITNA en Navarra) prepara al alumnado para leer el territorio con rigor."
+    },
+    {
+      "tema": 5,
+      "titulo": "Los grandes conjuntos bioclimáticos de la Tierra y paisajes naturales",
+      "contenido": "Los grandes biomas terrestres reflejan la interacción zonal entre radiación solar, circulación atmosférica y cobertura vegetal. Esta visión planetaria se transfiere al aula mediante el contraste entre selvas, sabanas, desiertos, taiga y los ecosistemas navarros protegidos como la Selva de Irati y las Bardenas Reales."
+    },
+    {
+      "tema": 6,
+      "titulo": "El espacio rural y los paisajes agrarios en España y Europa",
+      "contenido": "Los paisajes agrarios constituyen la síntesis histórica entre las condiciones físicas del medio y las estructuras socioeconómicas del mundo rural. En Navarra, la coexistencia de la Navarra húmeda atlántica ganadera, la Zona Media cerealista y vitivinícola y la Ribera hortofrutícola de regadío ofrece un marco de análisis ejemplar bajo la PAC."
+    },
+    {
+      "tema": 7,
+      "titulo": "La ciudad: morfología, estructura urbana y sistema de ciudades",
+      "contenido": "El fenómeno urbano concentra los mayores flujos de población, innovación y consumo energético del mundo contemporáneo. El análisis del casco histórico, ensanche y periferia en la Cuenca de Pamplona promueve en el aula una lectura crítica de la ciudad sostenible."
+    },
+    {
+      "tema": 8,
+      "titulo": "La población española y dinámica demográfica actual",
+      "contenido": "La estructura y dinámica demográfica española refleja la transición hacia un régimen postindustrial caracterizado por el envejecimiento, la baja fecundidad y la polarización territorial. Su estudio se vincula con las Situaciones de Aprendizaje del Decreto Foral 67/2022 y medidas inclusivas DUA (DF 72/2021)."
+    },
+    {
+      "tema": 9,
+      "titulo": "La Península Ibérica en la Antigüedad: pueblos prerromanos y romanización",
+      "contenido": "El tránsito de las culturas prerromanas (iberos, celtas y vascones) hacia la integración en el orbe romano supuso la primera gran articulación jurídica, lingüística y urbana de Hispania. En Navarra destacan yacimientos como Pompaelo, Cara, Andelo y Santa Criz de Eslava."
+    },
+    {
+      "tema": 10,
+      "titulo": "Los reinos cristianos peninsulares hasta el siglo XIII: organización y repoblación",
+      "contenido": "La génesis y expansión de los núcleos cristianos peninsulares entre los siglos VIII y XIII configuró la pluralidad política e institucional de la España medieval. En Navarra, el Reino de Pamplona y el Camino de Santiago impulsaron fueros de población y burgos francos."
+    },
+    {
+      "tema": 11,
+      "titulo": "El Reino de Navarra en la Edad Media: instituciones y fueros",
+      "contenido": "La articulación institucional del Reino de Navarra durante la Baja Edad Media (Fuero General de Navarra, Cortes, Diputación y Cámara de Comptos) constituye un ejemplo paradigmático de monarquía pactista en Europa occidental."
+    },
+    {
+      "tema": 12,
+      "titulo": "La Monarquía Hispánica en el siglo XVI: Carlos I y Felipe II",
+      "contenido": "La articulación de la Monarquía Compuesta bajo los Austrias Mayores supuso el apogeo geopolítico hispánico junto a complejos equilibrios institucionales internos. Para Navarra, tras 1512-1515, consolidó su estatuto jurídico como reino virreinal con Cortes y leyes propias."
+    },
+    {
+      "tema": 13,
+      "titulo": "El arte románico y gótico en Europa y en la Península Ibérica",
+      "contenido": "Los estilos románico y gótico constituyen la expresión plástica de la cristiandad medieval en su tránsito hacia el auge urbano y burgués. Navarra conserva conjuntos de primer orden a lo largo de la ruta jacobea como San Martín de Unx, Eunate, Leyre, Estella y la Catedral de Pamplona."
+    },
+    {
+      "tema": 14,
+      "titulo": "La construcción del Estado Liberal en España (1833-1874)",
+      "contenido": "El desmantelamiento del Antiguo Régimen y la edificación del Estado Liberal español estuvieron marcados por la tensión entre centralismo constitucional y pervivencia foral. En Navarra, este periodo redefinió su encaje mediante la Ley Paccionada de 1841."
+    },
+    {
+      "tema": 15,
+      "titulo": "La Restauración borbónica (1874-1923) y la crisis del sistema canovista",
+      "contenido": "El sistema político de la Restauración ideado por Cánovas del Castillo garantizó cinco décadas de estabilidad formal mediante el turnismo bipartidista y el caciquismo, hasta la crisis de 1898 y el deterioro social de comienzos del siglo XX. En Navarra destaca La Gamazada (1893) en defensa del Convenio Económico."
+    }
+  ]
+}

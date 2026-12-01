@@ -3,7 +3,6 @@ import { Award, X } from 'lucide-react';
 import type { TopicItem } from '../types';
 
 interface MilestoneBannerProps {
-  userName: string;
   topics: TopicItem[];
   targetTopics: number;
   streakDays: number;
@@ -17,7 +16,6 @@ interface MilestoneItem {
 }
 
 export const MilestoneBanner: React.FC<MilestoneBannerProps> = ({
-  userName,
   topics,
   targetTopics,
   streakDays,
@@ -37,33 +35,33 @@ export const MilestoneBanner: React.FC<MilestoneBannerProps> = ({
   if (readyCount >= safeTarget) {
     candidates.push({
       id: `goal-100-${safeTarget}`,
-      message: `${userName}, has alcanzado el 100% de tu meta (${readyCount} temas listos). Estás en posición sólida ante el tribunal.`,
+      message: `Has alcanzado el 100% de tu meta (${readyCount} temas listos). Estás en posición sólida ante el tribunal.`,
     });
   } else if (pct >= 50) {
     candidates.push({
       id: `halfway-50-${safeTarget}`,
-      message: `${userName}, ya has superado el ${pct}% de tu objetivo (${readyCount} de ${safeTarget} temas redactados). Buen ritmo.`,
+      message: `Ya has superado el ${pct}% de tu objetivo (${readyCount} de ${safeTarget} temas redactados). Buen ritmo.`,
     });
   }
 
   if (tanda1Done) {
     candidates.push({
       id: 'tanda-1-100',
-      message: `${userName}, has completado todos los temas de la Tanda 1. Es buen momento para consolidarlos en Folio en Blanco.`,
+      message: `Has completado todos los temas de la Tanda 1. Es buen momento para consolidarlos en Folio en Blanco.`,
     });
   }
 
   if (streakDays >= 7) {
     candidates.push({
       id: 'streak-7',
-      message: `${userName}, llevas ${streakDays} días seguidos manteniendo tu hábito de estudio y repaso.`,
+      message: `Llevas ${streakDays} días seguidos manteniendo tu hábito de estudio y repaso.`,
     });
   }
 
   if (readyCount >= 1 && pct < 50) {
     candidates.push({
       id: 'first-ready',
-      message: `${userName}, ya tienes ${readyCount} temas listos al 100% de tu meta de ${safeTarget}. Paso a paso se consolida el bloque.`,
+      message: `Ya tienes ${readyCount} temas listos respecto a tu meta de ${safeTarget}. Paso a paso se consolida el bloque.`,
     });
   }
 

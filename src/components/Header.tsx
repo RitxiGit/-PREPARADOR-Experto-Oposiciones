@@ -1,30 +1,14 @@
-import React, { useRef } from 'react';
-import {
-  Cloud,
-  Database,
-  Download,
-  Loader2,
-  Pencil,
-  RotateCcw,
-  Upload,
-  Users,
-} from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Download, RotateCcw, Upload } from 'lucide-react';
 import type { ScreenId, SpecialtyId } from '../types';
-import { SPECIALTIES } from '../data/initialData';
-import { InfoButton } from './InfoButton';
 
 interface HeaderProps {
   activeScreen: ScreenId;
-  userName: string | null;
   specialty: SpecialtyId;
-  cloudSyncing: boolean;
-  onEditUserName: () => void;
   onSelectScreen: (screen: ScreenId) => void;
   onResetWorkspace: () => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
-  onCloudSync: () => void;
-  onOpenAccountsModal: () => void;
 }
 
 const SCREEN_TABS: Array<{ id: ScreenId; label: string }> = [
@@ -37,19 +21,19 @@ const SCREEN_TABS: Array<{ id: ScreenId; label: string }> = [
 
 export const Header: React.FC<HeaderProps> = ({
   activeScreen,
-  userName,
-  specialty,
-  cloudSyncing,
-  onEditUserName,
   onSelectScreen,
   onResetWorkspace,
   onExportJson,
   onImportJson,
-  onCloudSync,
-  onOpenAccountsModal,
 }) => {
   const jsonInputRef = useRef<HTMLInputElement>(null);
-  const specialtyObj = SPECIALTIES.find((s) => s.id === specialty) ?? SPECIALTIES[0];
+  const [confirmingReset, setConfirmingReset] = useState(false);
+
+  useEffect(() => {
+    if (!confirmingReset) return;
+    const t = window.setTimeout(() => setConfirmingReset(false), 5000);
+    return () => window.clearTimeout(t);
+  }, [confirmingReset]);
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -81,69 +65,21 @@ export const Header: React.FC<HeaderProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-inkMuted leading-none mt-0.5">
-                Secundaria y FP · Cuaderno de Rendimiento
+                Geografía e Historia (Secundaria) · Cuaderno de Rendimiento
               </p>
             </div>
           </button>
 
           <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
-            {/* Selector y estado de Base de Datos y Usuarios */}
-            <button
-              type="button"
-              onClick={onOpenAccountsModal}
-              title="Gestionar usuarios, temarios y archivos almacenados en la base de datos"
-              className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-charcoal bg-white hover:bg-parchment px-2.5 py-1.5 rounded-lg border border-slate-300 shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-            >
-              <div className="relative flex items-center justify-center">
-                <Database className="w-3.5 h-3.5 text-salvia" />
-                <span className="absolute -top-1 -right-1 w-1.5 h-1.5 bg-salvia rounded-full animate-ping" />
-                <span className="absolute -top-1 -right-1 w-1.5 h-1.5 bg-salvia rounded-full" />
-              </div>
-              <span className="hidden sm:inline font-bold">Base de Datos & Usuarios</span>
-              <span className="text-[10px] px-1.5 py-0.2 rounded bg-salviaLight text-salvia font-bold">
-                {specialty === 'geografia-historia' ? 'G. e Historia' : 'Sistemas FP'}
-              </span>
-            </button>
-
-            <InfoButton guideKey="databaseFiles" />
-
-            {userName && (
-              <button
-                type="button"
-                onClick={onEditUserName}
-                title="Cambiar tu nombre de opositor"
-                className="hidden lg:inline-flex items-center gap-1.5 text-[11px] font-semibold text-ink bg-white hover:bg-paperDark px-2.5 py-1 rounded-full border border-slate-200 transition-colors whitespace-nowrap"
-              >
-                <span>{userName}</span>
-                <Pencil className="w-2.5 h-2.5 text-inkMuted shrink-0" />
-              </button>
-            )}
-
-            {/* Sincronización Nube Firebase */}
-            <button
-              type="button"
-              disabled={cloudSyncing}
-              onClick={onCloudSync}
-              title="Guardar y sincronizar todo tu progreso y archivos en Firebase"
-              className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
-            >
-              {cloudSyncing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-              ) : (
-                <Cloud className="w-3.5 h-3.5 shrink-0" />
-              )}
-              <span className="hidden md:inline">Sincronizar Nube</span>
-            </button>
-
             {/* Exportar Copia JSON */}
             <button
               type="button"
               onClick={onExportJson}
               title="Descargar copia de seguridad en archivo JSON"
-              className="px-2 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-salvia shrink-0" />
-              <span className="hidden md:inline">Exportar Copia</span>
+              <span className="hidden sm:inline">Exportar Copia</span>
             </button>
 
             {/* Importar Copia JSON */}
@@ -158,21 +94,46 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => jsonInputRef.current?.click()}
               title="Restaurar copia de seguridad desde un archivo JSON"
-              className="px-2 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-              <span className="hidden md:inline">Importar</span>
+              <span className="hidden sm:inline">Importar</span>
             </button>
 
-            <button
-              type="button"
-              onClick={onResetWorkspace}
-              title="Restaurar datos iniciales de demostración"
-              className="p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer"
-              aria-label="Restaurar datos iniciales"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
+            {confirmingReset ? (
+              <div className="flex items-center gap-1 bg-amberLight/80 border border-amberAlert/40 rounded-lg px-2 py-1 text-[11px]">
+                <span className="font-semibold text-amber-900 whitespace-nowrap">
+                  ¿Reiniciar?
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmingReset(false);
+                    onResetWorkspace();
+                  }}
+                  className="px-1.5 py-0.5 rounded bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
+                >
+                  Sí
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingReset(false)}
+                  className="px-1.5 py-0.5 rounded bg-white text-ink font-semibold border border-slate-300 hover:bg-slate-100 cursor-pointer"
+                >
+                  No
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingReset(true)}
+                title="Restaurar datos por defecto"
+                className="p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer"
+                aria-label="Restaurar datos por defecto"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+              </button>
+            )}
           </div>
         </div>
 

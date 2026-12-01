@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import type { AiCompareResult, BlankSheetSession, TopicItem } from '../types';
 import { downloadBlankSheetAsDocx, downloadBlankSheetAsTxt } from '../utils/exporters';
+import { requestAiCompareRecall } from '../utils/pdfSummarize';
 import { countWords, evaluateRecallLocally } from '../utils/probability';
 import { RichTextEditor, SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
 
@@ -46,7 +47,7 @@ function formatTimer(totalSeconds: number): string {
 export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   blankSheet,
   topics,
-  specialtyLabel = 'Navarra Secundaria / FP',
+  specialtyLabel = 'Geografía e Historia (Secundaria - Navarra)',
   onUpdateBlankSheet,
   onSaveNow,
   onSaveToTopicVersion,
@@ -88,7 +89,66 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   }, [blankSheet.isRunning, blankSheet.isComparing, blankSheet.remainingSeconds, onUpdateBlankSheet]);
 
   const recallWordCount = countWords(blankSheet.recallText);
-  const masterPlainText = `${stripHtmlToPlainText(activeTopic.intro)}\n${stripHtmlToPlainText(activeTopic.body)}\n${stripHtmlToPlainText(activeTopic.conclusion)}`;
+
+  const comparisonTarget = useMemo(() => {
+    const introPlain = stripHtmlToPlainText(activeTopic.intro).trim();
+    const bodyPlain = stripHtmlToPlainText(activeTopic.body).trim();
+    const conclusionPlain = stripHtmlToPlainText(activeTopic.conclusion).trim();
+    const jsonPlain = stripHtmlToPlainText(activeTopic.jsonContent ?? '').trim();
+
+    const isAutoIntro =
+      !introPlain ||
+      (introPlain.startsWith('El estudio de "') &&
+        (introPlain.includes('conforme al Decreto Foral 67/2022 de Navarra.') ||
+          introPlain.includes('conforme a la normativa vigente en la Comunidad Foral de Navarra.') ||
+          introPlain.includes('pensamiento histórico-geográfico riguroso.')));
+
+    const isAutoConclusion =
+      !conclusionPlain ||
+      conclusionPlain.startsWith('Conclusión y Situación de Aprendizaje en el aula de Navarra para "') ||
+      conclusionPlain.includes('fundamenta una Situación de Aprendizaje inclusiva bajo el DF 72/2021.') ||
+      conclusionPlain.includes('orientada a la evaluación formativa y competencial.');
+
+    const isAutoOrRawJsonBody =
+      !bodyPlain ||
+      bodyPlain === jsonPlain ||
+      bodyPlain.startsWith('Desarrollo científico y base de conocimiento de "') ||
+      bodyPlain.startsWith('1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "') ||
+      bodyPlain.startsWith('1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrollo sistemático');
+
+    const hasUserPersonalVersion = (activeTopic.versions ?? []).some(
+      (v) =>
+        v.label.includes('Guardado manual') ||
+        v.label.includes('Versión personal') ||
+        v.label.includes('Desarrollo IA') ||
+        v.label.includes('Resumen IA') ||
+        v.label.includes('Folio en Blanco')
+    );
+
+    const hasCustomWorkspaceDraft =
+      hasUserPersonalVersion ||
+      !isAutoIntro ||
+      !isAutoConclusion ||
+      !isAutoOrRawJsonBody;
+
+    if (!hasCustomWorkspaceDraft && jsonPlain) {
+      return {
+        mode: 'json' as const,
+        masterPlainText: jsonPlain,
+      };
+    }
+
+    const combinedWorkspace = [introPlain, bodyPlain, conclusionPlain]
+      .filter(Boolean)
+      .join('\n');
+
+    return {
+      mode: 'workspace' as const,
+      masterPlainText: combinedWorkspace || jsonPlain,
+    };
+  }, [activeTopic]);
+
+  const masterPlainText = comparisonTarget.masterPlainText;
   const masterWordCount = countWords(masterPlainText);
 
   const localEvaluation = useMemo(
@@ -116,21 +176,13 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     setAiCompareLoading(true);
     setAiCompareError(null);
     try {
-      const response = await fetch('/api/gemini/compare-recall', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicNumber: activeTopic.number,
-          topicTitle: activeTopic.title,
-          recallText: stripHtmlToPlainText(blankSheet.recallText),
-          masterText: masterPlainText,
-        }),
+      const data = await requestAiCompareRecall({
+        topicNumber: activeTopic.number,
+        topicTitle: activeTopic.title,
+        recallText: stripHtmlToPlainText(blankSheet.recallText),
+        masterText: masterPlainText,
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'Error al analizar la evocación con IA.');
-      }
-      setAiCompareResult(data as AiCompareResult);
+      setAiCompareResult(data);
     } catch (err: unknown) {
       setAiCompareError(
         err instanceof Error ? err.message : 'Error al conectar con el análisis IA.'
@@ -151,7 +203,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
 
   const handleSaveDraft = () => {
     onSaveNow();
-    setSheetNotice('Borrador del folio en blanco guardado en local y base de datos.');
+    setSheetNotice('Borrador del folio en blanco guardado en este navegador.');
   };
 
   const handleSaveIntoTopic = () => {
@@ -238,15 +290,13 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   onSwitchBlankSheetTopic(e.target.value);
                 }}
                 aria-label="Seleccionar tema para el reto"
-                className="text-xs text-inkMuted bg-paper border border-slate-200 rounded-md px-2 py-1 max-w-sm truncate focus:outline-none focus:border-slateBlue"
+                className="text-xs font-medium text-ink bg-paper border border-slate-200 rounded-md px-2.5 py-1.5 max-w-full sm:max-w-xl truncate focus:outline-none focus:border-slateBlue cursor-pointer"
               >
-                {topics
-                  .filter((t) => t.selected)
-                  .map((t) => (
-                    <option key={t.id} value={t.id}>
-                      Tema {t.number}: {t.title}
-                    </option>
-                  ))}
+                {topics.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Tema {t.number}: {t.title}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -438,7 +488,9 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <span>Ejercicio Concluido · Diagnóstico Comparativo Lado a Lado</span>
                 </h3>
                 <p className="text-xs text-inkMuted mt-0.5">
-                  Compara lo que evocaste de memoria (izquierda) frente al tema maestro redactado (derecha).
+                  {comparisonTarget.mode === 'json'
+                    ? 'Compara lo que evocaste de memoria (izquierda) frente al contenido base cargado desde el JSON (derecha).'
+                    : 'Compara lo que evocaste de memoria (izquierda) frente a tu redacción en Espacio Tema Cajas 1–4 (derecha).'}
                 </p>
               </div>
               <div className="flex items-center gap-2 flex-wrap shrink-0">
@@ -529,12 +581,16 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 </div>
               </div>
 
-              {/* Columna Derecha: Tema Maestro Original */}
+              {/* Columna Derecha: Tema Maestro Original o Contenido del JSON */}
               <div className="bg-white rounded-xl border-2 border-salvia/40 p-4 shadow-xs space-y-2.5">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 gap-2 flex-wrap">
                   <span className="text-xs font-bold text-salvia uppercase tracking-wider flex items-center gap-1">
-                    <Star className="w-3.5 h-3.5 fill-salvia" />
-                    <span>Tema Maestro OpoNavarra</span>
+                    <Star className="w-3.5 h-3.5 fill-salvia shrink-0" />
+                    <span>
+                      {comparisonTarget.mode === 'json'
+                        ? 'Contenido Base del JSON'
+                        : 'Redacción en Espacio Tema'}
+                    </span>
                   </span>
                   <span className="text-[10px] font-mono tabular-nums text-salvia font-bold">
                     {masterWordCount} palabras
@@ -544,22 +600,31 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 <div className="text-xs font-serif leading-relaxed text-ink space-y-2.5 bg-salviaLight/20 p-3.5 rounded-lg border border-salvia/30 min-h-[360px] flex flex-col justify-between">
                   <div className="space-y-2">
                     <p className="font-sans font-semibold text-ink">
-                      Estructura completa de referencia ({activeTopic.normativaCode}):
+                      Tema {activeTopic.number}: {activeTopic.title} ({activeTopic.normativaCode})
                     </p>
-                    <div className="space-y-2 text-[12px] text-slate-700">
-                      <div>
-                        <strong className="text-salvia font-sans block">Introducción fija:</strong>
-                        <SafeRichTextView value={activeTopic.intro} />
+                    {comparisonTarget.mode === 'json' ? (
+                      <div className="space-y-1.5 text-[12px] text-slate-700">
+                        <strong className="text-salvia font-sans block">
+                          Campo contenido del JSON (sin redacción propia previa en Cajas 1–4):
+                        </strong>
+                        <SafeRichTextView value={activeTopic.jsonContent ?? activeTopic.body} />
                       </div>
-                      <div>
-                        <strong className="text-salvia font-sans block">Núcleo científico:</strong>
-                        <SafeRichTextView value={activeTopic.body} />
+                    ) : (
+                      <div className="space-y-2 text-[12px] text-slate-700">
+                        <div>
+                          <strong className="text-salvia font-sans block">Introducción fija (Caja 1):</strong>
+                          <SafeRichTextView value={activeTopic.intro} />
+                        </div>
+                        <div>
+                          <strong className="text-salvia font-sans block">Núcleo científico (Caja 2):</strong>
+                          <SafeRichTextView value={activeTopic.body} />
+                        </div>
+                        <div>
+                          <strong className="text-salvia font-sans block">Cierre Navarra (Caja 3):</strong>
+                          <SafeRichTextView value={activeTopic.conclusion} />
+                        </div>
                       </div>
-                      <div>
-                        <strong className="text-salvia font-sans block">Cierre Navarra:</strong>
-                        <SafeRichTextView value={activeTopic.conclusion} />
-                      </div>
-                    </div>
+                    )}
                   </div>
 
                   <div className="mt-4 pt-2.5 border-t border-salvia/30 flex flex-wrap justify-between items-center gap-2 text-[11px] font-sans">

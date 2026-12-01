@@ -1,8 +1,6 @@
 export type ScreenId = 1 | 2 | 3 | 4 | 5;
 
-export type SpecialtyId =
-  | 'geografia-historia'
-  | 'sistemas-informaticos';
+export type SpecialtyId = 'geografia-historia';
 
 export interface SpecialtyOption {
   id: SpecialtyId;
@@ -16,6 +14,9 @@ export interface TribunalConfig {
   totalTopics: number;
   ballsDrawn: 3 | 4 | 5;
   targetTopics: number;
+  daysUntilExam?: number;
+  weeklyStudyHours?: number;
+  examTargetDate?: string;
   uploadedGuideName: string | null;
   uploadedGuideSize: string | null;
   extractedEpigraphs: string[];
@@ -58,11 +59,22 @@ export interface SourcePdfItem {
 
 export interface TopicVersion {
   id: string;
+  versionNumber?: number;
+  originLabel?: string;
   label: string;
   createdAt: string;
   intro: string;
   body: string;
   conclusion: string;
+  mnemonics?: MnemonicItem[];
+}
+
+export interface NormativaAuditResult {
+  auditedVersionLabel: string;
+  normativaBienAplicada: string[];
+  carenciasNormativas: string[];
+  propuestaParaInsertar: string;
+  targetBox: 'intro' | 'body' | 'conclusion';
 }
 
 export interface TopicItem {
@@ -82,6 +94,7 @@ export interface TopicItem {
   intro: string;
   body: string;
   conclusion: string;
+  jsonContent?: string;
   editorFontSize?: '12px' | '14px' | '16px' | '19px';
   pdfStartPage?: number;
   pdfBookmark?: string;
@@ -118,28 +131,8 @@ export interface AiCompareResult {
   actionableTip: string;
 }
 
-export interface DatabaseFileInfo {
-  id: string;
-  name: string;
-  size: number;
-  type: string;
-  totalChunks: number;
-  topicId?: string | null;
-  uploadedAt: string;
-  userId: string;
-}
-
-export interface UserAccountProfile {
-  id: string;
-  name: string;
-  email?: string;
-  specialty: SpecialtyId;
-  isGoogleAccount?: boolean;
-}
-
 export interface AppState {
   userName: string | null;
-  currentUserProfileId?: string;
   dismissedMilestones: string[];
   activeScreen: ScreenId;
   activeTopicId: string;
@@ -153,4 +146,5 @@ export interface AppState {
   streakDays: number;
   completedReviewMilestones: Record<string, boolean>;
   blankSheet: BlankSheetSession;
+  lastUpdatedAt?: number;
 }

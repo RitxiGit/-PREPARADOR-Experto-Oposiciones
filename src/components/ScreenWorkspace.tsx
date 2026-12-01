@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileDown,
   FileText,
   History,
@@ -15,16 +16,21 @@ import {
   Maximize2,
   Minimize2,
   Plus,
+  RotateCcw,
   Save,
+  Scale,
   Sparkles,
   Trash2,
+  Wand2,
   X,
   Zap,
 } from 'lucide-react';
+import { NormativaViewerModal } from './NormativaViewerModal';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 import { SPECIALTIES } from '../data/initialData';
 import type {
   AiFeedbackResult,
+  NormativaAuditResult,
   NormativaItem,
   SpecialtyId,
   TopicItem,
@@ -33,10 +39,23 @@ import type {
 } from '../types';
 import { downloadTopicAsDocx } from '../utils/exporters';
 import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
-import { summarizePdfIntoTopicBoxes } from '../utils/pdfSummarize';
+import {
+  auditTopicNormativaWithAi,
+  overwriteTopicWithAi,
+  requestAiFeedback,
+  requestAiMnemonic,
+  summarizePdfIntoTopicBoxes,
+  summarizeTopicContentWithAi,
+} from '../utils/pdfSummarize';
 import { countWords } from '../utils/probability';
 import { RichTextEditor, SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
 import { parseTopicsJsonFile } from '../utils/syllabusParser';
+import {
+  buildTopicVersion,
+  ensureTopicVersions,
+  formatExactTimestamp,
+  parseVersionMeta,
+} from '../utils/versionHistory';
 import { InfoButton } from './InfoButton';
 
 interface ScreenWorkspaceProps {
@@ -44,6 +63,8 @@ interface ScreenWorkspaceProps {
   allTopics: TopicItem[];
   specialty: SpecialtyId;
   normativa: NormativaItem[];
+  uploadedGuideName?: string | null;
+  uploadedGuideSize?: string | null;
   onSelectTopic: (topicId: string) => void;
   onUpdateTopic: (topicId: string, patch: Partial<TopicItem>) => void;
   onSaveNow: () => void;
@@ -57,6 +78,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   allTopics,
   specialty,
   normativa,
+  uploadedGuideName,
+  uploadedGuideSize,
   onSelectTopic,
   onUpdateTopic,
   onSaveNow,
@@ -73,9 +96,20 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiFeedback, setAiFeedback] = useState<AiFeedbackResult | null>(null);
   const [mnemonicLoading, setMnemonicLoading] = useState(false);
+  const [overwritingAi, setOverwritingAi] = useState(false);
+  const [confirmOverwriteAi, setConfirmOverwriteAi] = useState(false);
+  const [summarizingContentAi, setSummarizingContentAi] = useState(false);
+  const [summarySheetResult, setSummarySheetResult] = useState<{
+    summaryText: string;
+    wordCount: number;
+    backupVersionId: string;
+    backupVersionLabel: string;
+  } | null>(null);
+  const [summarySheetOpen, setSummarySheetOpen] = useState(true);
   const [pdfSummarizing, setPdfSummarizing] = useState(false);
   const [globalSavedToast, setGlobalSavedToast] = useState(false);
   const [versionNotice, setVersionNotice] = useState<string | null>(null);
+  const [sourcesNotice, setSourcesNotice] = useState<string | null>(null);
 
   const [showAddMnemonic, setShowAddMnemonic] = useState(false);
   const [newMnemonicTitle, setNewMnemonicTitle] = useState('');
@@ -85,7 +119,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [docxExporting, setDocxExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [normativaNotice, setNormativaNotice] = useState<string | null>(null);
+  const [auditLoadingId, setAuditLoadingId] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [normativaAudit, setNormativaAudit] = useState<NormativaAuditResult | null>(null);
+  const [selectedAuditInsertBox, setSelectedAuditInsertBox] = useState<'intro' | 'body' | 'conclusion'>('conclusion');
   const [expandedEditor, setExpandedEditor] = useState(false);
+  const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
 
   useEffect(() => {
     if (!downloadNotice) return;
@@ -94,10 +134,31 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   }, [downloadNotice]);
 
   useEffect(() => {
+    if (!normativaNotice) return;
+    const timer = window.setTimeout(() => setNormativaNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [normativaNotice]);
+
+  useEffect(() => {
     if (!versionNotice) return;
     const timer = window.setTimeout(() => setVersionNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [versionNotice]);
+
+  useEffect(() => {
+    if (!sourcesNotice) return;
+    const timer = window.setTimeout(() => setSourcesNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [sourcesNotice]);
+
+  useEffect(() => {
+    setConfirmOverwriteAi(false);
+    setSummarySheetResult(null);
+    setNormativaAudit(null);
+    setAuditError(null);
+    setAuditLoadingId(null);
+    setViewingNormativa(null);
+  }, [topic.id]);
 
   useEffect(() => {
     if (!exportMenuOpen) return;
@@ -117,10 +178,31 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     };
   }, [exportMenuOpen]);
 
+  const jsonContent = topic.jsonContent?.trim() || '';
+  const isEmptyOrPlaceholderBody = (bodyHtml: string): boolean => {
+    const plain = stripHtmlToPlainText(bodyHtml).trim();
+    if (!plain) return true;
+    return (
+      plain.startsWith('1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrollo sistemático y fundamentado de los epígrafes clave') ||
+      plain.startsWith('1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "') ||
+      plain.startsWith('Desarrollo científico y base de conocimiento de "')
+    );
+  };
+
+  useEffect(() => {
+    if (!jsonContent) return;
+    if (isEmptyOrPlaceholderBody(topic.body)) {
+      onUpdateTopic(topic.id, {
+        body: jsonContent,
+        status: topic.status === 'pending' ? 'drafting' : topic.status,
+        lastModified: 'ahora',
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topic.id, jsonContent]);
+
   const specialtyObj = SPECIALTIES.find((s) => s.id === specialty) ?? SPECIALTIES[0];
-  const verifiedNormativa = normativa.filter((n) => n.verified);
-  const visibleNormativa =
-    verifiedNormativa.length > 0 ? verifiedNormativa.slice(0, 3) : normativa.slice(0, 2);
+  const visibleNormativa = normativa.filter((n) => n.verified);
 
   const introWords = countWords(topic.intro);
   const bodyWords = countWords(topic.body);
@@ -146,11 +228,15 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
   };
 
-  const handleInsertQuoteIntoConclusion = (code: string) => {
+  const handleInsertQuoteIntoConclusion = (item: NormativaItem) => {
     const plainConclusion = stripHtmlToPlainText(topic.conclusion);
-    if (plainConclusion.includes(code)) return;
+    const quoteAnchor = item.quote.slice(0, 42);
+    if (plainConclusion.includes(quoteAnchor)) {
+      setNormativaNotice(`La cita de ${item.code} ya está incluida en la Conclusión (Caja 3).`);
+      return;
+    }
 
-    const snippet = `En consonancia con ${code}, esta propuesta consolida el enfoque competencial en el aula navarra.`;
+    const snippet = `En consonancia con ${item.code} (${item.quote}), esta propuesta consolida el enfoque competencial en Geografía e Historia en Navarra.`;
     const nextConclusion = topic.conclusion.includes('</p>')
       ? `${topic.conclusion}<p>${snippet}</p>`
       : `${topic.conclusion.trim()}\n${snippet}`;
@@ -160,6 +246,42 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       lastModified: 'ahora',
     });
     onSaveNow();
+    setNormativaNotice(`Cita de ${item.code} añadida a la Conclusión (Caja 3).`);
+  };
+
+  const handleLoadJsonContentIntoBox2 = () => {
+    if (!jsonContent) return;
+    const existingVersions = ensureTopicVersions(topic);
+    const plainCurrentBody = stripHtmlToPlainText(topic.body).trim();
+    const shouldSnapshot =
+      plainCurrentBody.length > 0 &&
+      !isEmptyOrPlaceholderBody(topic.body) &&
+      plainCurrentBody !== stripHtmlToPlainText(jsonContent).trim();
+
+    const nextVersions = shouldSnapshot
+      ? [
+          ...existingVersions,
+          buildTopicVersion({
+            versions: existingVersions,
+            originLabel: 'Borrador previo',
+            createdAt: formatExactTimestamp(),
+            intro: topic.intro,
+            body: topic.body,
+            conclusion: topic.conclusion,
+            mnemonics: topic.mnemonics,
+            idPrefix: 'ver-prev',
+          }),
+        ]
+      : existingVersions;
+
+    onUpdateTopic(topic.id, {
+      body: jsonContent,
+      status: topic.status === 'pending' ? 'drafting' : topic.status,
+      versions: nextVersions,
+      lastModified: 'ahora',
+    });
+    onSaveNow();
+    setVersionNotice('Contenido del JSON volcado en la Caja 2 como punto de partida.');
   };
 
   const handleGlobalSave = () => {
@@ -172,24 +294,16 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setAiLoading(true);
     setAiError(null);
     try {
-      const response = await fetch('/api/gemini/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicNumber: topic.number,
-          topicTitle: topic.title,
-          specialty: specialtyObj.label,
-          intro: stripHtmlToPlainText(topic.intro),
-          body: stripHtmlToPlainText(topic.body),
-          conclusion: stripHtmlToPlainText(topic.conclusion),
-          normativaList: visibleNormativa.map((n) => n.code),
-        }),
+      const data = await requestAiFeedback({
+        topicNumber: topic.number,
+        topicTitle: topic.title,
+        specialty: specialtyObj.label,
+        intro: stripHtmlToPlainText(topic.intro),
+        body: stripHtmlToPlainText(topic.body),
+        conclusion: stripHtmlToPlainText(topic.conclusion),
+        normativaList: visibleNormativa.map((n) => n.code),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'No se pudo obtener respuesta del servicio IA.');
-      }
-      setAiFeedback(data as AiFeedbackResult);
+      setAiFeedback(data);
     } catch (err: unknown) {
       setAiError(err instanceof Error ? err.message : 'Error al solicitar feedback IA.');
     } finally {
@@ -201,20 +315,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setMnemonicLoading(true);
     setAiError(null);
     try {
-      const response = await fetch('/api/gemini/mnemonic', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          topicNumber: topic.number,
-          topicTitle: topic.title,
-          specialty: specialtyObj.label,
-          body: stripHtmlToPlainText(topic.body),
-        }),
+      const data = await requestAiMnemonic({
+        topicNumber: topic.number,
+        topicTitle: topic.title,
+        specialty: specialtyObj.label,
+        body: stripHtmlToPlainText(topic.body),
       });
-      const data = await response.json();
-      if (!response.ok) {
-        throw new Error(data.error || 'No se pudo generar mnemotecnia.');
-      }
       const generated = Array.isArray(data.mnemonics) ? data.mnemonics : [];
       if (generated.length > 0) {
         const added = generated.map(
@@ -228,7 +334,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           mnemonics: [...topic.mnemonics, ...added],
           lastModified: 'ahora',
         });
-        onSaveNow();
       }
     } catch (err: unknown) {
       setAiError(err instanceof Error ? err.message : 'Error al generar mnemotecnia.');
@@ -248,7 +353,11 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         {
           id: newId,
           name: file.name,
-          pages: file.name.toLowerCase().endsWith('.json') ? 'JSON' : `Pág ${topic.pdfStartPage ?? 1}`,
+          pages: file.name.toLowerCase().endsWith('.json')
+            ? 'JSON'
+            : file.name.toLowerCase().endsWith('.txt') || file.name.toLowerCase().endsWith('.md')
+              ? 'TXT'
+              : `Pág ${topic.pdfStartPage ?? 1}`,
           startPage: topic.pdfStartPage ?? 1,
           hasLocalFile: true,
         },
@@ -256,7 +365,282 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       lastModified: 'ahora',
     });
     onSaveNow();
+    setSourcesNotice(`Archivo "${file.name}" añadido a Fuentes & Archivos Cargados.`);
     e.target.value = '';
+  };
+
+  const handleExecuteOverwriteWithAi = async () => {
+    setConfirmOverwriteAi(false);
+    setOverwritingAi(true);
+    setAiError(null);
+    setVersionNotice(null);
+
+    try {
+      let jsonBaseText = jsonContent;
+      const attachedFiles: Array<{ fileName: string; blob: Blob }> = [];
+      const seenBlobKeys = new Set<string>();
+
+      for (const src of topic.sources) {
+        if (!src.hasLocalFile && !src.usesMasterGuide) continue;
+        const key = src.usesMasterGuide ? 'master-guide' : src.id;
+        if (seenBlobKeys.has(key)) continue;
+        seenBlobKeys.add(key);
+
+        const blob = await getPdfBlob(key);
+        if (!blob) continue;
+
+        const lowerName = src.name.toLowerCase();
+        if (lowerName.endsWith('.json') || blob.type === 'application/json') {
+          if (!jsonBaseText) {
+            const rawJson = await blob.text();
+            const parsed = parseTopicsJsonFile(rawJson, src.name, topic.normativaCode);
+            const matched = parsed?.find((p) => p.number === topic.number) ?? parsed?.[0];
+            if (matched) {
+              jsonBaseText = matched.jsonContent || matched.body;
+            }
+          }
+        } else {
+          attachedFiles.push({ fileName: src.name, blob });
+        }
+      }
+
+      if (!seenBlobKeys.has('master-guide') && uploadedGuideName) {
+        const masterBlob = await getPdfBlob('master-guide');
+        if (masterBlob) {
+          const lowerMaster = uploadedGuideName.toLowerCase();
+          if (lowerMaster.endsWith('.json') || masterBlob.type === 'application/json') {
+            if (!jsonBaseText) {
+              const rawJson = await masterBlob.text();
+              const parsed = parseTopicsJsonFile(rawJson, uploadedGuideName, topic.normativaCode);
+              const matched = parsed?.find((p) => p.number === topic.number) ?? parsed?.[0];
+              if (matched) {
+                jsonBaseText = matched.jsonContent || matched.body;
+              }
+            }
+          } else {
+            attachedFiles.push({ fileName: uploadedGuideName, blob: masterBlob });
+          }
+        }
+      }
+
+      for (const norm of visibleNormativa) {
+        if (!norm.isUploaded || !norm.fileId || seenBlobKeys.has(norm.fileId)) continue;
+        seenBlobKeys.add(norm.fileId);
+        const normBlob = await getPdfBlob(norm.fileId);
+        if (normBlob && norm.fileName) {
+          attachedFiles.push({ fileName: norm.fileName, blob: normBlob });
+        }
+      }
+
+      const generated = await overwriteTopicWithAi({
+        topicNumber: topic.number,
+        topicTitle: topic.title,
+        block: topic.block,
+        normativaDetails: visibleNormativa.map((n) => ({
+          code: n.code,
+          title: n.title,
+          quote: n.quote,
+        })),
+        jsonBaseText: jsonBaseText || undefined,
+        attachedFiles,
+      });
+
+      const existingVersions = ensureTopicVersions(topic);
+      const nextVersions = [...existingVersions];
+
+      const hasCurrentText =
+        stripHtmlToPlainText(topic.intro).trim().length > 0 ||
+        stripHtmlToPlainText(topic.body).trim().length > 0 ||
+        stripHtmlToPlainText(topic.conclusion).trim().length > 0;
+
+      const matchesAnySaved = existingVersions.some(
+        (v) =>
+          v.intro === topic.intro &&
+          v.body === topic.body &&
+          v.conclusion === topic.conclusion
+      );
+
+      if (hasCurrentText && !matchesAnySaved) {
+        nextVersions.push(
+          buildTopicVersion({
+            versions: nextVersions,
+            originLabel: 'Borrador previo',
+            createdAt: formatExactTimestamp(),
+            intro: topic.intro,
+            body: topic.body,
+            conclusion: topic.conclusion,
+            mnemonics: topic.mnemonics,
+            idPrefix: 'ver-prev',
+          })
+        );
+      }
+
+      const nextMnemonics =
+        Array.isArray(generated.mnemonics) && generated.mnemonics.length > 0
+          ? generated.mnemonics.map((m, idx) => ({
+              id: `mn-ai-gen-${Date.now()}-${idx}`,
+              title: m.title,
+              detail: m.detail,
+            }))
+          : topic.mnemonics;
+
+      const aiVersion = buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Desarrollo IA',
+        createdAt: formatExactTimestamp(),
+        intro: generated.intro,
+        body: generated.body,
+        conclusion: generated.conclusion,
+        mnemonics: nextMnemonics,
+        idPrefix: 'ver-ai-overwrite',
+      });
+      nextVersions.push(aiVersion);
+
+      onUpdateTopic(topic.id, {
+        intro: generated.intro,
+        body: generated.body,
+        conclusion: generated.conclusion,
+        mnemonics: nextMnemonics,
+        aulaApplication: generated.aulaApplication || topic.aulaApplication,
+        tribunalTip: generated.tribunalTip || topic.tribunalTip,
+        versions: nextVersions,
+        status: 'ready',
+        lastModified: 'ahora',
+      });
+      setVersionNotice(
+        `Cajas 1–4 sobrescritas con IA y guardadas en localStorage (${aiVersion.label}). Puedes descargar el JSON actualizado con "Exportar Copia".`
+      );
+    } catch (err: unknown) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el desarrollo completo con IA.'
+      );
+    } finally {
+      setOverwritingAi(false);
+    }
+  };
+
+  const handleRequestOverwriteWithAi = () => {
+    const hasExistingText =
+      stripHtmlToPlainText(topic.intro).trim().length > 0 ||
+      stripHtmlToPlainText(topic.body).trim().length > 0 ||
+      stripHtmlToPlainText(topic.conclusion).trim().length > 0;
+    if (hasExistingText) {
+      setConfirmOverwriteAi(true);
+    } else {
+      void handleExecuteOverwriteWithAi();
+    }
+  };
+
+  const handleExecuteSummarizeContentAi = async () => {
+    const fullIntro = stripHtmlToPlainText(topic.intro).trim();
+    const rawBodyPlain = stripHtmlToPlainText(topic.body).trim();
+    const rawJsonPlain = stripHtmlToPlainText(jsonContent).trim();
+    const fullBody =
+      rawJsonPlain.length > rawBodyPlain.length + 120 ? rawJsonPlain : rawBodyPlain;
+    const fullConclusion = stripHtmlToPlainText(topic.conclusion).trim();
+
+    if (!fullIntro && !fullBody && !fullConclusion) {
+      setAiError(
+        'No hay contenido suficiente en las cajas para resumir. Redacta o genera primero el desarrollo del tema.'
+      );
+      return;
+    }
+
+    setSummarizingContentAi(true);
+    setAiError(null);
+    setVersionNotice(null);
+
+    try {
+      const condensed = await summarizeTopicContentWithAi({
+        topicNumber: topic.number,
+        topicTitle: topic.title,
+        block: topic.block,
+        intro: fullIntro,
+        body: fullBody,
+        conclusion: fullConclusion,
+        mnemonics: topic.mnemonics.map((m) => ({ title: m.title, detail: m.detail })),
+        normativaDetails: visibleNormativa.map((n) => ({
+          code: n.code,
+          title: n.title,
+          quote: n.quote,
+        })),
+      });
+
+      const existingVersions = ensureTopicVersions(topic);
+      const nextVersions = [...existingVersions];
+
+      // Guardar copia de seguridad previa en el historial de versiones antes de condensar
+      const backupVersion = buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Copia antes de resumen IA',
+        createdAt: formatExactTimestamp(),
+        intro: topic.intro,
+        body: topic.body,
+        conclusion: topic.conclusion,
+        mnemonics: topic.mnemonics,
+        idPrefix: 'ver-backup-sum',
+      });
+      nextVersions.push(backupVersion);
+
+      const nextMnemonics =
+        Array.isArray(condensed.mnemonics) && condensed.mnemonics.length > 0
+          ? condensed.mnemonics.map((m, idx) => ({
+              id: `mn-sum-${Date.now()}-${idx}`,
+              title: m.title,
+              detail: m.detail,
+            }))
+          : topic.mnemonics;
+
+      const condensedVersion = buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Resumen IA (650–750 p.)',
+        createdAt: formatExactTimestamp(),
+        intro: condensed.intro,
+        body: condensed.body,
+        conclusion: condensed.conclusion,
+        mnemonics: nextMnemonics,
+        idPrefix: 'ver-ai-sum',
+      });
+      nextVersions.push(condensedVersion);
+
+      const condensedWords =
+        countWords(condensed.intro) +
+        countWords(condensed.body) +
+        countWords(condensed.conclusion);
+
+      onUpdateTopic(topic.id, {
+        intro: condensed.intro,
+        body: condensed.body,
+        conclusion: condensed.conclusion,
+        mnemonics: nextMnemonics,
+        versions: nextVersions,
+        status: 'ready',
+        lastModified: 'ahora',
+      });
+
+      setSummarySheetResult({
+        summaryText:
+          condensed.resumenFicha ||
+          `Versión condensada generada (${condensedWords} palabras) integrando la normativa foral activa.`,
+        wordCount: condensedWords,
+        backupVersionId: backupVersion.id,
+        backupVersionLabel: backupVersion.label,
+      });
+      setSummarySheetOpen(true);
+      setVersionNotice(
+        `Resumen IA de ${condensedWords} palabras aplicado a las Cajas 1–4. Se guardó antes tu copia de seguridad ("${backupVersion.label}").`
+      );
+    } catch (err: unknown) {
+      setAiError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo generar el resumen condensado con IA.'
+      );
+    } finally {
+      setSummarizingContentAi(false);
+    }
   };
 
   const handleAddManualMnemonic = (e: React.FormEvent) => {
@@ -289,13 +673,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     }
   };
 
-  const formatTimestamp = () =>
-    new Date().toLocaleString('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const formatTimestamp = () => formatExactTimestamp();
 
   const runSummarizeOnBlob = async (file: Blob, fileName: string, newSourceId?: string) => {
     setPdfSummarizing(true);
@@ -313,23 +691,28 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         const match =
           parsedList?.find((p) => p.number === topic.number) ?? parsedList?.[0];
         if (match) {
-          const existingVersions = topic.versions ?? [];
+          const existingVersions = ensureTopicVersions(topic);
           const nextVersions = [...existingVersions];
-          const jsonVer: TopicVersion = {
-            id: `ver-json-${Date.now()}`,
-            label: `v${nextVersions.length + 1} · Importado JSON`,
+          const nextMnemonics = match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics;
+          const jsonVer = buildTopicVersion({
+            versions: nextVersions,
+            originLabel: 'Base JSON',
+            displayDetail: fileName,
             createdAt: formatTimestamp(),
             intro: match.intro,
             body: match.body,
             conclusion: match.conclusion,
-          };
+            mnemonics: nextMnemonics,
+            idPrefix: 'ver-json',
+          });
           nextVersions.push(jsonVer);
 
           onUpdateTopic(topic.id, {
             intro: match.intro,
             body: match.body,
             conclusion: match.conclusion,
-            mnemonics: match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics,
+            jsonContent: match.jsonContent ?? match.body,
+            mnemonics: nextMnemonics,
             normativaCode: match.normativaCode || topic.normativaCode,
             aulaApplication: match.aulaApplication || topic.aulaApplication,
             tribunalTip: match.tribunalTip || topic.tribunalTip,
@@ -358,7 +741,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         fallbackNumber: topic.number,
       });
 
-      const existingVersions = topic.versions ?? [];
+      const existingVersions = ensureTopicVersions(topic);
       const nextVersions = [...existingVersions];
 
       // Preserve current user work as a snapshot before replacing with the AI summary
@@ -375,31 +758,39 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       );
 
       if (hasCurrentText && !matchesAnySaved) {
-        nextVersions.push({
-          id: `ver-prev-${Date.now()}`,
-          label: `v${nextVersions.length + 1} · Borrador previo`,
-          createdAt: formatTimestamp(),
-          intro: topic.intro,
-          body: topic.body,
-          conclusion: topic.conclusion,
-        });
+        nextVersions.push(
+          buildTopicVersion({
+            versions: nextVersions,
+            originLabel: 'Borrador previo',
+            createdAt: formatTimestamp(),
+            intro: topic.intro,
+            body: topic.body,
+            conclusion: topic.conclusion,
+            mnemonics: topic.mnemonics,
+            idPrefix: 'ver-prev',
+          })
+        );
       }
-
-      const aiVersion: TopicVersion = {
-        id: `ver-ai-${Date.now()}`,
-        label: `v${nextVersions.length + 1} · Resumen IA Normativa`,
-        createdAt: formatTimestamp(),
-        intro: result.intro,
-        body: result.body,
-        conclusion: result.conclusion,
-      };
-      nextVersions.push(aiVersion);
 
       const newMnemonics = (result.mnemonics ?? []).map((m, idx) => ({
         id: `mn-ai-pdf-${Date.now()}-${idx}`,
         title: m.title,
         detail: m.detail,
       }));
+
+      const aiVersion = buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Resumen IA Normativa',
+        createdAt: formatTimestamp(),
+        intro: result.intro,
+        body: result.body,
+        conclusion: result.conclusion,
+        mnemonics: newMnemonics.length > 0 ? newMnemonics : topic.mnemonics,
+        idPrefix: 'ver-ai',
+      });
+      nextVersions.push(aiVersion);
+
+      // mnemonics already prepared above
 
       const nextSources = newSourceId
         ? [
@@ -468,16 +859,17 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   };
 
   const handleSaveNewVersion = () => {
-    const existing = topic.versions ?? [];
-    const nextNum = existing.length + 1;
-    const newVer: TopicVersion = {
-      id: `ver-${Date.now()}`,
-      label: `v${nextNum} · Versión personal`,
+    const existing = ensureTopicVersions(topic);
+    const newVer = buildTopicVersion({
+      versions: existing,
+      originLabel: 'Guardado manual',
       createdAt: formatTimestamp(),
       intro: topic.intro,
       body: topic.body,
       conclusion: topic.conclusion,
-    };
+      mnemonics: topic.mnemonics,
+      idPrefix: 'ver',
+    });
     onUpdateTopic(topic.id, {
       versions: [...existing, newVer],
       lastModified: 'ahora',
@@ -491,10 +883,110 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       intro: version.intro,
       body: version.body,
       conclusion: version.conclusion,
+      mnemonics:
+        Array.isArray(version.mnemonics) && version.mnemonics.length > 0
+          ? version.mnemonics.map((m) => ({ ...m }))
+          : topic.mnemonics,
       lastModified: 'ahora',
     });
     onSaveNow();
-    setVersionNotice(`Versión "${version.label}" cargada con éxito.`);
+    setVersionNotice(`Versión "${version.label}" cargada en las Cajas 1 a 4.`);
+  };
+
+  const handleDeleteVersion = (version: TopicVersion) => {
+    const existing = ensureTopicVersions(topic);
+    if (existing.length <= 1) {
+      setVersionNotice('Se conserva al menos la versión base del tema.');
+      return;
+    }
+    const filtered = existing.filter((v) => v.id !== version.id);
+    onUpdateTopic(topic.id, {
+      versions: filtered,
+      lastModified: 'ahora',
+    });
+    onSaveNow();
+    setVersionNotice(`Versión "${version.label}" eliminada del historial.`);
+  };
+
+  const effectiveNormativaForAudit =
+    visibleNormativa.length > 0 ? visibleNormativa : normativa;
+
+  const handleAuditAgainstNormativa = async (target: 'current' | TopicVersion) => {
+    const targetId = target === 'current' ? 'current' : target.id;
+    const versionLabel =
+      target === 'current' ? 'Borrador actual (en editor)' : target.label;
+
+    setAuditLoadingId(targetId);
+    setAuditError(null);
+    try {
+      const enrichedNormativas = await Promise.all(
+        effectiveNormativaForAudit.map(async (item) => {
+          const uploadedBlob =
+            item.isUploaded && item.fileId ? await getPdfBlob(item.fileId) : null;
+          return {
+            code: item.code,
+            title: item.title,
+            description: item.description,
+            quote: item.quote,
+            uploadedFileName: item.fileName,
+            uploadedBlob,
+          };
+        })
+      );
+
+      const result = await auditTopicNormativaWithAi({
+        topicNumber: topic.number,
+        topicTitle: topic.title,
+        block: topic.block,
+        versionLabel,
+        intro: stripHtmlToPlainText(target === 'current' ? topic.intro : target.intro),
+        body: stripHtmlToPlainText(target === 'current' ? topic.body : target.body),
+        conclusion: stripHtmlToPlainText(
+          target === 'current' ? topic.conclusion : target.conclusion
+        ),
+        activeNormativas: enrichedNormativas,
+      });
+
+      setNormativaAudit(result);
+      setSelectedAuditInsertBox(result.targetBox);
+    } catch (err: unknown) {
+      setAuditError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo completar la auditoría normativa.'
+      );
+    } finally {
+      setAuditLoadingId(null);
+    }
+  };
+
+  const handleInsertAuditProposal = () => {
+    if (!normativaAudit?.propuestaParaInsertar.trim()) return;
+    const paragraph = normativaAudit.propuestaParaInsertar.trim();
+    const currentBoxValue = topic[selectedAuditInsertBox] ?? '';
+    const usesHtml = /<[a-z][\s\S]*>/i.test(currentBoxValue);
+    const updatedBoxValue = currentBoxValue.trim()
+      ? usesHtml
+        ? `${currentBoxValue}<p>${paragraph}</p>`
+        : `${currentBoxValue.trim()}\n\n${paragraph}`
+      : usesHtml
+        ? `<p>${paragraph}</p>`
+        : paragraph;
+
+    const boxLabels: Record<'intro' | 'body' | 'conclusion', string> = {
+      intro: 'Caja 1 (Introducción)',
+      body: 'Caja 2 (Desarrollo)',
+      conclusion: 'Caja 3 (Conclusión)',
+    };
+
+    onUpdateTopic(topic.id, {
+      [selectedAuditInsertBox]: updatedBoxValue,
+      lastModified: 'ahora',
+    });
+    onSaveNow();
+    setVersionNotice(
+      `Propuesta normativa insertada en ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
+    );
   };
 
   const baseFontSize = topic.editorFontSize ?? '14px';
@@ -504,23 +996,34 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       <section className="no-print space-y-3">
         {/* Barra Superior de Herramientas del Tema */}
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
             <button
               type="button"
               onClick={() => {
                 onSaveNow();
                 onBackToDashboard();
               }}
-              className="p-1.5 rounded-lg hover:bg-slate-100 text-inkMuted hover:text-ink transition-colors shrink-0"
+              className="p-1.5 mt-0.5 rounded-lg hover:bg-slate-100 text-inkMuted hover:text-ink transition-colors shrink-0 cursor-pointer"
               aria-label="Volver al Dashboard"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1 space-y-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-mono text-xs font-bold bg-slateBlue text-white px-2 py-0.5 rounded whitespace-nowrap">
                   TEMA {topic.number}
                 </span>
+                <span className="text-[11px] font-semibold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded whitespace-nowrap">
+                  {topic.block}
+                </span>
+                <span className="text-[11px] text-inkMuted whitespace-nowrap">
+                  Geografía e Historia (Secundaria · Navarra)
+                </span>
+              </div>
+              <h1 className="text-sm sm:text-base font-bold text-ink leading-snug">
+                {topic.title}
+              </h1>
+              <div className="flex items-center gap-2">
                 <select
                   value={topic.id}
                   onChange={(e) => {
@@ -530,18 +1033,15 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     onSelectTopic(e.target.value);
                   }}
                   aria-label="Cambiar tema activo"
-                  className="text-sm font-bold text-ink bg-transparent border-b border-transparent hover:border-slate-300 focus:border-slateBlue focus:outline-none max-w-md truncate cursor-pointer"
+                  className="text-[11px] font-medium text-inkMuted bg-paper border border-slate-200 rounded-md px-2 py-1 hover:border-slate-300 focus:border-slateBlue focus:outline-none max-w-full sm:max-w-lg truncate cursor-pointer"
                 >
                   {allTopics.map((t) => (
                     <option key={t.id} value={t.id}>
-                      {t.title}
+                      Tema {t.number} — {t.title}
                     </option>
                   ))}
                 </select>
               </div>
-              <p className="text-[11px] text-inkMuted mt-0.5">
-                Especialidad {specialtyObj.shortLabel}
-              </p>
             </div>
           </div>
 
@@ -629,6 +1129,40 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
             <button
               type="button"
+              disabled={overwritingAi || summarizingContentAi}
+              onClick={handleRequestOverwriteWithAi}
+              title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
+              className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+            >
+              {overwritingAi ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Wand2 className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={summarizingContentAi || overwritingAi}
+              onClick={() => void handleExecuteSummarizeContentAi()}
+              title="Condensar el contenido completo de las cajas junto con la normativa foral a ~650–750 palabras (guardando copia previa)"
+              className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+            >
+              {summarizingContentAi ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+              )}
+              <span>
+                {summarizingContentAi ? 'Resumiendo...' : 'Resumir contenido con IA'}
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => onOpenPdfModal(topic.id, topic.sources[0]?.id ?? null)}
               title="Abrir enlace directo al PDF o marcador de este tema"
               className="px-2.5 py-1.5 rounded-lg bg-paper border border-slate-300 hover:border-slateBlue text-slateBlue font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
@@ -712,6 +1246,94 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           </div>
         )}
 
+        {/* Confirmación antes de sobrescribir texto existente con IA */}
+        {confirmOverwriteAi && (
+          <div className="bg-amberLight/90 border border-amberAlert/45 text-amber-950 rounded-xl p-3.5 text-xs flex flex-wrap items-center justify-between gap-3 shadow-xs">
+            <div className="flex items-start gap-2 max-w-2xl">
+              <Wand2 className="w-4 h-4 text-amberAlert shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">
+                  ¿Sobrescribir las Cajas 1 a 4 con un desarrollo generado por IA?
+                </p>
+                <p className="text-[11px] text-amber-900 mt-0.5">
+                  Ya hay contenido en este tema. Antes de reemplazarlo con el texto generado a partir de tus archivos cargados y la Normativa Foral, se guardará automáticamente una copia en Control de Versiones.
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleExecuteOverwriteWithAi()}
+                className="px-3 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold shadow-xs cursor-pointer"
+              >
+                Sí, sobrescribir con IA
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmOverwriteAi(false)}
+                className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 text-ink hover:bg-slate-50 font-semibold cursor-pointer"
+              >
+                Cancelar
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Ficha-Resumen IA desplegable (650–750 palabras) */}
+        {summarySheetResult && (
+          <div className="bg-white rounded-xl border border-salvia/35 p-3.5 shadow-xs space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setSummarySheetOpen((v) => !v)}
+                className="flex items-center gap-2 text-xs font-bold text-salvia cursor-pointer"
+              >
+                <Minimize2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Ficha-Resumen IA (Versión Examen · {summarySheetResult.wordCount} palabras)
+                </span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${summarySheetOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const backup = (topic.versions ?? []).find(
+                      (v) => v.id === summarySheetResult.backupVersionId
+                    );
+                    if (backup) {
+                      handleRestoreVersion(backup);
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-paperDark hover:bg-slate-200 border border-slate-300 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Restaurar copia previa</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSummarySheetResult(null)}
+                  className="p-0.5 rounded text-inkMuted hover:text-ink cursor-pointer"
+                  aria-label="Cerrar ficha resumen"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+            {summarySheetOpen && (
+              <div className="rounded-lg bg-salviaLight/35 border border-salvia/20 p-2.5 text-xs text-ink space-y-1">
+                <p className="leading-relaxed">{summarySheetResult.summaryText}</p>
+                <p className="text-[10.5px] text-inkMuted">
+                  Copia de seguridad guardada automáticamente como:{' '}
+                  <strong>{summarySheetResult.backupVersionLabel}</strong>.
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Alerta de Error IA */}
         {aiError && (
           <div className="bg-amberLight border border-amberAlert/40 text-amber-900 rounded-xl p-3 text-xs flex items-start justify-between gap-3">
@@ -780,66 +1402,120 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           <div className="lg:col-span-4 xl:col-span-3 space-y-3">
             {/* Normativa Foral Vinculada */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider text-slateBlue flex items-center gap-1.5">
                   <FileText className="w-3.5 h-3.5" />
                   <span>Normativa Foral Vinculada</span>
                 </span>
-                <span className="text-[10px] font-mono text-salvia font-bold">
-                  {visibleNormativa.length} Citas Listas
+                <span className="text-[10px] font-mono text-salvia font-bold shrink-0">
+                  {visibleNormativa.length} {visibleNormativa.length === 1 ? 'Activa' : 'Activas'}
                 </span>
               </div>
 
-              {visibleNormativa.map((item) => {
-                const isCopied = copiedId === item.id;
-                return (
-                  <div
-                    key={item.id}
-                    className="p-2.5 rounded-lg bg-paper border border-slate-200 text-xs space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-bold text-ink">{item.code}</span>
-                      <div className="flex items-center gap-2 shrink-0">
-                        <button
-                          type="button"
-                          onClick={() => handleInsertQuoteIntoConclusion(item.code)}
-                          className="text-[10px] text-inkMuted hover:text-ink font-semibold"
-                        >
-                          + Citar
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => void handleCopyQuote(item.id, item.quote)}
-                          className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5"
-                        >
-                          {isCopied ? (
-                            <>
-                              <Check className="w-3 h-3 text-salvia" />
-                              <span className="text-salvia">Copiada</span>
-                            </>
+              {visibleNormativa.length === 0 ? (
+                <div className="p-2.5 rounded-lg bg-paper border border-dashed border-slate-300 text-[11px] text-inkMuted leading-relaxed">
+                  No hay legislación marcada como activa en <strong>1. Diagnóstico</strong>. Activa o sube una ley (.pdf, .txt, .json) para citarla y consultarla aquí.
+                </div>
+              ) : (
+                visibleNormativa.map((item) => {
+                  const isCopied = copiedId === item.id;
+                  return (
+                    <div
+                      key={item.id}
+                      className="p-2.5 rounded-lg bg-paper border border-slate-200 text-xs space-y-1.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-bold text-ink">{item.code}</span>
+                            {item.isUploaded && (
+                              <span className="text-[9px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded bg-salviaLight text-salvia border border-salvia/30">
+                                Subida
+                              </span>
+                            )}
+                          </div>
+                          {item.fileName ? (
+                            <button
+                              type="button"
+                              onClick={() => setViewingNormativa(item)}
+                              title={`Consultar documento: ${item.fileName}`}
+                              className="mt-0.5 inline-flex items-center gap-1 text-[10px] font-mono text-slateBlue hover:underline text-left max-w-full cursor-pointer"
+                            >
+                              <FileText className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{item.fileName}</span>
+                            </button>
                           ) : (
-                            <>
-                              <Copy className="w-3 h-3" />
-                              <span>Copiar Cita</span>
-                            </>
+                            <p className="text-[10px] text-inkMuted leading-snug mt-0.5">
+                              {item.title}
+                            </p>
                           )}
+                        </div>
+                      </div>
+
+                      {item.description && item.description !== item.quote && (
+                        <p className="text-[10.5px] text-ink/85 leading-snug">
+                          {item.description}
+                        </p>
+                      )}
+
+                      <p className="text-[11px] text-inkMuted italic leading-snug">
+                        &ldquo;{item.quote}&rdquo;
+                      </p>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70">
+                        <div className="flex items-center gap-2.5">
+                          <button
+                            type="button"
+                            onClick={() => handleInsertQuoteIntoConclusion(item)}
+                            className="text-[10px] text-inkMuted hover:text-ink font-semibold cursor-pointer"
+                          >
+                            + Citar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyQuote(item.id, item.quote)}
+                            className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
+                          >
+                            {isCopied ? (
+                              <>
+                                <Check className="w-3 h-3 text-salvia" />
+                                <span className="text-salvia">Copiada</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" />
+                                <span>Copiar Cita</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setViewingNormativa(item)}
+                          className="text-[10px] text-slateBlue font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer shrink-0"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>Consultar</span>
                         </button>
                       </div>
                     </div>
-                    <p className="text-[11px] text-inkMuted italic leading-snug">
-                      &ldquo;{item.quote}&rdquo;
-                    </p>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
+
+              {normativaNotice && (
+                <p className="text-[11px] text-salvia font-medium bg-salviaLight/60 border border-salvia/25 rounded-lg px-2.5 py-1.5">
+                  {normativaNotice}
+                </p>
+              )}
             </div>
 
-            {/* Documentos PDF de Apoyo y Fuentes */}
+            {/* Caja de archivos subidos (FUENTES & ARCHIVOS CARGADOS) */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted">
-                    Fuentes & PDF Temario Oficial
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted truncate">
+                    Fuentes & Archivos Cargados
                   </span>
                   <InfoButton guideKey="pdfOfficial" />
                 </div>
@@ -853,70 +1529,138 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={() => pdfInputRef.current?.click()}
-                  className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5"
+                  className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5 shrink-0 cursor-pointer"
                 >
                   <Plus className="w-3 h-3" />
                   <span>Añadir archivo</span>
                 </button>
               </div>
 
-              <div className="space-y-1.5 text-xs">
-                {topic.sources.length === 0 ? (
-                  <div className="p-2.5 rounded-lg bg-paper border border-dashed border-slate-300 text-center space-y-1.5">
-                    <p className="text-[11px] text-inkMuted italic">
-                      Sin PDFs adjuntos todavía. Vincula un PDF o apunta a una página del temario.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => onOpenPdfModal(topic.id, null)}
-                      className="text-[11px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1"
-                    >
-                      <Bookmark className="w-3 h-3" />
-                      <span>Configurar enlace a página / marcador PDF</span>
-                    </button>
-                  </div>
-                ) : (
-                  topic.sources.map((src) => (
-                    <div
-                      key={src.id}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-paperDark border border-slate-200"
-                    >
-                      <button
-                        type="button"
-                        onClick={() => onOpenPdfModal(topic.id, src.id)}
-                        className="truncate font-medium text-ink hover:text-slateBlue text-left flex items-center gap-1.5 min-w-0"
-                        title="Abrir esta sección o marcador del PDF"
+              {(() => {
+                const uploadedLaws = visibleNormativa.filter(
+                  (n, idx, arr) =>
+                    n.isUploaded &&
+                    n.fileName &&
+                    arr.findIndex((other) => other.fileName === n.fileName) === idx
+                );
+                const showGlobalGuideSeparately =
+                  Boolean(uploadedGuideName) &&
+                  !topic.sources.some((s) => s.name === uploadedGuideName);
+                const totalLoadedFiles =
+                  topic.sources.length +
+                  (showGlobalGuideSeparately ? 1 : 0) +
+                  uploadedLaws.length;
+
+                return (
+                  <div className="space-y-1.5 text-xs">
+                    {showGlobalGuideSeparately && uploadedGuideName && (
+                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slateBlueLight/45 border border-slateBlue/25">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <FileText className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                          <span className="truncate font-semibold text-ink" title={uploadedGuideName}>
+                            {uploadedGuideName}
+                          </span>
+                        </div>
+                        <span className="text-[10px] font-mono text-slateBlue bg-white border border-slateBlue/25 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
+                          {uploadedGuideName.toLowerCase().endsWith('.json')
+                            ? 'Temario JSON'
+                            : uploadedGuideSize || 'Guía Base'}
+                        </span>
+                      </div>
+                    )}
+
+                    {topic.sources.map((src) => (
+                      <div
+                        key={src.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-paperDark border border-slate-200"
                       >
-                        <ExternalLink className="w-3 h-3 text-slateBlue shrink-0" />
-                        <span className="truncate">{src.name}</span>
-                      </button>
-                      <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           type="button"
                           onClick={() => onOpenPdfModal(topic.id, src.id)}
-                          className="text-[10px] font-mono text-slateBlue bg-white border border-slateBlue/25 px-1.5 py-0.5 rounded hover:bg-slateBlueLight transition-colors whitespace-nowrap"
+                          className="truncate font-medium text-ink hover:text-slateBlue text-left flex items-center gap-1.5 min-w-0 cursor-pointer"
+                          title={src.name}
                         >
-                          {src.bookmark ? `#${src.bookmark}` : src.pages}
+                          <ExternalLink className="w-3 h-3 text-slateBlue shrink-0" />
+                          <span className="truncate">{src.name}</span>
+                        </button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => onOpenPdfModal(topic.id, src.id)}
+                            className="text-[10px] font-mono text-slateBlue bg-white border border-slateBlue/25 px-1.5 py-0.5 rounded hover:bg-slateBlueLight transition-colors whitespace-nowrap cursor-pointer"
+                          >
+                            {src.bookmark ? `#${src.bookmark}` : src.pages}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void deletePdfBlob(src.id);
+                              onUpdateTopic(topic.id, {
+                                sources: topic.sources.filter((s) => s.id !== src.id),
+                              });
+                              onSaveNow();
+                              setSourcesNotice(`Archivo "${src.name}" quitado de este tema.`);
+                            }}
+                            className="text-inkMuted hover:text-red-600 p-0.5 cursor-pointer"
+                            aria-label={`Quitar ${src.name}`}
+                            title={`Quitar ${src.name}`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+
+                    {uploadedLaws.map((law) => (
+                      <div
+                        key={law.id}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-salviaLight/40 border border-salvia/25"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => setViewingNormativa(law)}
+                          className="flex items-center gap-1.5 min-w-0 text-left hover:text-slateBlue cursor-pointer"
+                          title={`Consultar ${law.fileName}`}
+                        >
+                          <FileText className="w-3.5 h-3.5 text-salvia shrink-0" />
+                          <span className="truncate font-medium text-ink">
+                            {law.fileName}
+                          </span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => {
-                            void deletePdfBlob(src.id);
-                            onUpdateTopic(topic.id, {
-                              sources: topic.sources.filter((s) => s.id !== src.id),
-                            });
-                            onSaveNow();
-                          }}
-                          className="text-inkMuted hover:text-red-600 p-0.5"
-                          aria-label={`Quitar ${src.name}`}
+                          onClick={() => setViewingNormativa(law)}
+                          className="text-[10px] font-mono text-salvia bg-white border border-salvia/25 px-1.5 py-0.5 rounded hover:bg-salviaLight whitespace-nowrap shrink-0 cursor-pointer"
                         >
-                          <X className="w-3 h-3" />
+                          Consultar
                         </button>
                       </div>
-                    </div>
-                  ))
-                )}
-              </div>
+                    ))}
+
+                    {totalLoadedFiles === 0 && (
+                      <div className="p-2.5 rounded-lg bg-paper border border-dashed border-slate-300 text-center space-y-1.5">
+                        <p className="text-[11px] text-inkMuted italic">
+                          Sin archivos adjuntos todavía. Añade un PDF, TXT o JSON local para usarlo como fuente.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onOpenPdfModal(topic.id, null)}
+                          className="text-[11px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1"
+                        >
+                          <Bookmark className="w-3 h-3" />
+                          <span>Configurar enlace a página / marcador PDF</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {sourcesNotice && (
+                      <p className="text-[11px] text-salvia font-medium bg-salviaLight/60 border border-salvia/25 rounded-lg px-2.5 py-1.5">
+                        {sourcesNotice}
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
 
               <input
                 ref={summarizePdfInputRef}
@@ -1014,51 +1758,65 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Historial y Pestañas de Acceso Rápido (Último guardado y últimos 2 escritos) */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-ink">
-                  <History className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                  <span>Control de Versiones y Cambios</span>
-                  <InfoButton guideKey="versions" />
-                </div>
-                <button
-                  type="button"
-                  onClick={handleSaveNewVersion}
-                  className="px-2.5 py-1 rounded-md bg-salvia text-white hover:bg-emerald-800 text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs"
-                >
-                  <Plus className="w-3 h-3 shrink-0" />
-                  <span>Guardar versión</span>
-                </button>
-              </div>
-
+            {/* Control de Versiones y Cambios (siempre visible en todos los temas) */}
+            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
               {(() => {
-                const versions = topic.versions ?? [];
-                const lastSaved = versions[versions.length - 1];
-                const recentTwo = versions.slice(-2).reverse();
+                const versions = ensureTopicVersions(topic);
+                const orderedVersions = [...versions].reverse();
+                const lastSaved = orderedVersions[0];
 
                 return (
-                  <div className="space-y-2 text-xs">
-                    {lastSaved && (
-                      <div className="flex items-center justify-between gap-2 bg-paperDark p-2 rounded-lg border border-slate-200">
-                        <div
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => handleRestoreVersion(lastSaved)}
-                          onKeyDown={(e) => {
-                            if (e.key === 'Enter' || e.key === ' ') {
-                              e.preventDefault();
-                              handleRestoreVersion(lastSaved);
-                            }
-                          }}
-                          className="flex items-center gap-2 min-w-0 cursor-pointer group flex-1 text-left"
-                          title="Hacer clic para cargar la última versión guardada"
+                  <>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-ink flex-wrap">
+                        <History className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                        <span>Control de Versiones y Cambios</span>
+                        <span className="text-[10px] font-mono font-bold text-slateBlue bg-slateBlueLight px-1.5 py-0.5 rounded">
+                          {versions.length} {versions.length === 1 ? 'versión' : 'versiones'}
+                        </span>
+                        <InfoButton guideKey="versions" />
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          disabled={auditLoadingId !== null}
+                          onClick={() => void handleAuditAgainstNormativa('current')}
+                          className="px-2.5 py-1 rounded-md bg-slateBlueLight text-slateBlue hover:bg-blue-100 border border-slateBlue/30 text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                          title="Auditar el borrador que tienes ahora en las Cajas 1 a 3 frente a la normativa foral activa en Diagnóstico"
                         >
-                          <span className="font-bold text-salvia whitespace-nowrap text-[11px] uppercase">
+                          {auditLoadingId === 'current' ? (
+                            <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                          ) : (
+                            <Scale className="w-3 h-3 shrink-0" />
+                          )}
+                          <span>
+                            {auditLoadingId === 'current'
+                              ? 'Auditando borrador...'
+                              : 'Revisar frente a normativa'}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSaveNewVersion}
+                          className="px-2.5 py-1 rounded-md bg-salvia text-white hover:bg-emerald-800 text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                        >
+                          <Plus className="w-3 h-3 shrink-0" />
+                          <span>Guardar versión</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {lastSaved && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 bg-paperDark px-2.5 py-2 rounded-lg border border-slate-200 text-xs">
+                        <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+                          <span className="font-bold text-salvia whitespace-nowrap text-[10px] uppercase tracking-wider">
                             Último guardado:
                           </span>
-                          <span className="font-medium text-ink group-hover:text-slateBlue truncate">
-                            {lastSaved.label} ({lastSaved.createdAt})
+                          <span className="font-semibold text-ink truncate">
+                            {lastSaved.label}
+                          </span>
+                          <span className="text-[10px] font-mono text-inkMuted whitespace-nowrap">
+                            ({lastSaved.createdAt})
                           </span>
                         </div>
                         <button
@@ -1071,49 +1829,211 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                       </div>
                     )}
 
-                    {recentTwo.length > 0 && (
-                      <div className="space-y-1">
-                        <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
-                          Últimos 2 escritos / borradores recientes (haz clic para cargar):
+                    {/* Listado permanente de versiones y borradores recientes */}
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted">
+                          Borradores recientes e historial del tema (localStorage)
                         </span>
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {recentTwo.map((ver) => {
-                            const isCurrent =
-                              ver.intro === topic.intro &&
-                              ver.body === topic.body &&
-                              ver.conclusion === topic.conclusion;
-                            return (
-                              <button
-                                key={ver.id}
-                                type="button"
-                                onClick={() => handleRestoreVersion(ver)}
-                                title={`Cargar versión (${ver.createdAt})`}
-                                className={`px-3 py-1.5 rounded-md text-[11px] font-semibold border transition-colors whitespace-nowrap cursor-pointer shadow-xs ${
-                                  isCurrent
-                                    ? 'bg-slateBlue text-white border-slateBlue'
-                                    : 'bg-white text-ink hover:bg-paperDark border-slate-300'
-                                }`}
-                              >
-                                {ver.label} · {ver.createdAt}
-                              </button>
-                            );
-                          })}
-                        </div>
+                        <span className="text-[10px] font-mono text-inkMuted">
+                          Normativa activa: {effectiveNormativaForAudit.map((n) => n.code).join(' · ')}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1.5 max-h-60 overflow-y-auto custom-scroll pr-0.5">
+                        {orderedVersions.map((ver, idx) => {
+                          const meta = parseVersionMeta(ver, versions.length - 1 - idx);
+                          const isCurrent =
+                            ver.intro === topic.intro &&
+                            ver.body === topic.body &&
+                            ver.conclusion === topic.conclusion;
+                          const verWords = countWords(
+                            `${ver.intro ?? ''}\n${ver.body ?? ''}\n${ver.conclusion ?? ''}`
+                          );
+                          const isAuditingThis = auditLoadingId === ver.id;
+
+                          return (
+                            <div
+                              key={ver.id}
+                              className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                                isCurrent
+                                  ? 'bg-slateBlueLight/45 border-slateBlue/35'
+                                  : 'bg-paper border-slate-200 hover:bg-paperDark/60'
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+                                <span className="font-mono text-[11px] font-bold bg-slateBlue text-white px-1.5 py-0.5 rounded whitespace-nowrap">
+                                  v{meta.versionNumber}
+                                </span>
+                                <span className="text-[11px] font-semibold text-ink bg-white border border-slate-200 px-2 py-0.5 rounded whitespace-nowrap">
+                                  {meta.originLabel}
+                                </span>
+                                <span className="text-[11px] font-mono text-inkMuted whitespace-nowrap">
+                                  {ver.createdAt}
+                                </span>
+                                <span className="text-[10px] font-mono text-inkMuted whitespace-nowrap">
+                                  · {verWords} pal.
+                                </span>
+                                {isCurrent && (
+                                  <span className="text-[10px] font-bold text-salvia bg-salviaLight px-1.5 py-0.5 rounded border border-salvia/25 whitespace-nowrap">
+                                    En editor
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                                <button
+                                  type="button"
+                                  onClick={() => handleRestoreVersion(ver)}
+                                  className="px-2 py-1 rounded bg-white border border-slate-300 hover:border-slateBlue hover:text-slateBlue text-ink font-semibold text-[11px] transition-colors cursor-pointer"
+                                  title="Restaurar esta versión en las Cajas 1 a 4"
+                                >
+                                  Cargar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={auditLoadingId !== null}
+                                  onClick={() => void handleAuditAgainstNormativa(ver)}
+                                  className="px-2 py-1 rounded bg-slateBlueLight text-slateBlue hover:bg-blue-100 border border-slateBlue/25 font-semibold text-[11px] flex items-center gap-1 transition-colors disabled:opacity-60 cursor-pointer"
+                                  title="Analizar esta versión frente a la normativa foral de Navarra activa"
+                                >
+                                  {isAuditingThis ? (
+                                    <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  ) : (
+                                    <Scale className="w-3 h-3 shrink-0" />
+                                  )}
+                                  <span>
+                                    {isAuditingThis ? 'Auditando...' : 'Revisar frente a normativa'}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={versions.length <= 1}
+                                  onClick={() => handleDeleteVersion(ver)}
+                                  className="p-1 rounded text-inkMuted hover:text-red-600 hover:bg-red-50 disabled:opacity-30 disabled:hover:bg-transparent disabled:hover:text-inkMuted transition-colors cursor-pointer"
+                                  aria-label={`Eliminar versión v${meta.versionNumber}`}
+                                  title={
+                                    versions.length <= 1
+                                      ? 'Se conserva al menos la versión base'
+                                      : `Eliminar versión v${meta.versionNumber}`
+                                  }
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    {versionNotice && (
+                      <p className="text-[11px] text-salvia font-medium">{versionNotice}</p>
+                    )}
+
+                    {auditError && (
+                      <div className="bg-amberLight border border-amberAlert/40 text-amber-900 rounded-lg p-2.5 text-xs flex items-start justify-between gap-2">
+                        <span>
+                          <strong>Error de auditoría normativa:</strong> {auditError}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setAuditError(null)}
+                          className="p-0.5 rounded hover:bg-amber-200/50"
+                          aria-label="Cerrar error de auditoría"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
 
-                    {versions.length === 0 && (
-                      <p className="text-[11px] text-inkMuted">
-                        Pulsa &ldquo;Guardar versión&rdquo; para registrar puntos de control de tu escritura.
-                      </p>
+                    {normativaAudit && (
+                      <div className="mt-1 rounded-xl border border-slateBlue/35 bg-slateBlueLight/20 p-3.5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slateBlue/20 pb-2">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <Scale className="w-4 h-4 text-slateBlue shrink-0" />
+                            <h3 className="text-xs font-bold uppercase tracking-wider text-slateBlue">
+                              Auditoría frente a Normativa Foral de Navarra
+                            </h3>
+                            <span className="text-[10px] font-mono font-semibold bg-white border border-slateBlue/25 text-ink px-2 py-0.5 rounded">
+                              {normativaAudit.auditedVersionLabel} · Bloque {topic.block}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setNormativaAudit(null)}
+                            className="text-xs text-inkMuted hover:text-ink flex items-center gap-1 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                            <span>Cerrar</span>
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-[11px]">
+                          <div className="bg-salviaLight/50 border border-salvia/30 rounded-lg p-2.5 space-y-1.5">
+                            <span className="font-bold text-salvia uppercase tracking-wider block">
+                              Normativa bien aplicada
+                            </span>
+                            <ul className="space-y-1 text-ink list-disc pl-4 leading-relaxed">
+                              {normativaAudit.normativaBienAplicada.map((item, idx) => (
+                                <li key={idx}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+
+                          <div className="bg-amberLight/55 border border-amberAlert/35 rounded-lg p-2.5 space-y-1.5">
+                            <span className="font-bold text-amber-800 uppercase tracking-wider block">
+                              Carencia o mejora normativa ({topic.block})
+                            </span>
+                            <ul className="space-y-1 text-ink list-disc pl-4 leading-relaxed">
+                              {normativaAudit.carenciasNormativas.map((item, idx) => (
+                                <li key={idx}>{item}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        </div>
+
+                        <div className="bg-white border border-slateBlue/30 rounded-lg p-3 space-y-2.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="text-[11px] font-bold text-slateBlue uppercase tracking-wider">
+                              Propuesta lista para insertar
+                            </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <label className="text-[11px] text-inkMuted flex items-center gap-1.5">
+                                <span>Destino:</span>
+                                <select
+                                  value={selectedAuditInsertBox}
+                                  onChange={(e) =>
+                                    setSelectedAuditInsertBox(
+                                      e.target.value as 'intro' | 'body' | 'conclusion'
+                                    )
+                                  }
+                                  className="text-[11px] font-semibold text-ink bg-paper border border-slate-300 rounded px-2 py-0.5 focus:outline-none focus:border-slateBlue cursor-pointer"
+                                >
+                                  <option value="intro">Caja 1 (Introducción)</option>
+                                  <option value="body">Caja 2 (Desarrollo)</option>
+                                  <option value="conclusion">Caja 3 (Conclusión)</option>
+                                </select>
+                              </label>
+                              <button
+                                type="button"
+                                onClick={handleInsertAuditProposal}
+                                className="px-3 py-1.5 rounded-lg bg-salvia hover:bg-emerald-800 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                              >
+                                <Plus className="w-3.5 h-3.5 shrink-0" />
+                                <span>Insertar en el tema</span>
+                              </button>
+                            </div>
+                          </div>
+                          <p className="text-xs text-ink leading-relaxed font-serif bg-paper p-2.5 rounded border border-slate-200">
+                            {normativaAudit.propuestaParaInsertar}
+                          </p>
+                        </div>
+                      </div>
                     )}
-                  </div>
+                  </>
                 );
               })()}
-
-              {versionNotice && (
-                <p className="text-[11px] text-salvia font-medium">{versionNotice}</p>
-              )}
             </div>
 
             {/* Caja 1: Introducción Fija Reutilizable */}
@@ -1148,16 +2068,35 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
             {/* Caja 2: Desarrollo Científico y Epígrafes */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-salvia uppercase tracking-wider">
                     Caja 2: Desarrollo y Núcleo Científico (Epígrafes Oficiales)
                   </span>
                   <InfoButton guideKey="caja2_3" />
                 </div>
-                <span className="text-[10px] font-mono tabular-nums text-inkMuted">
-                  {bodyWords} palabras
-                </span>
+                <div className="flex items-center gap-2">
+                  {jsonContent &&
+                    (stripHtmlToPlainText(topic.body).trim() ===
+                    stripHtmlToPlainText(jsonContent).trim() ? (
+                      <span className="text-[10px] font-semibold text-salvia bg-salviaLight/70 border border-salvia/25 px-2 py-0.5 rounded">
+                        Contenido JSON cargado
+                      </span>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={handleLoadJsonContentIntoBox2}
+                        className="text-[11px] font-semibold text-slateBlue bg-slateBlueLight/70 hover:bg-slateBlueLight border border-slateBlue/25 px-2 py-0.5 rounded flex items-center gap-1 transition-colors cursor-pointer"
+                        title="Cargar en Caja 2 el texto completo del campo contenido del JSON como base de redacción"
+                      >
+                        <FileText className="w-3 h-3 shrink-0" />
+                        <span>Volcar contenido del JSON</span>
+                      </button>
+                    ))}
+                  <span className="text-[10px] font-mono tabular-nums text-inkMuted">
+                    {bodyWords} palabras
+                  </span>
+                </div>
               </div>
               <RichTextEditor
                 id={`box-body-${topic.id}`}
@@ -1324,7 +2263,9 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
               2. Desarrollo
             </h4>
-            <SafeRichTextView value={topic.body} />
+            <SafeRichTextView
+              value={stripHtmlToPlainText(topic.body).trim() ? topic.body : jsonContent}
+            />
           </div>
           <div className="print-page-break pt-2">
             <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
@@ -1347,6 +2288,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
           )}
         </div>
+      )}
+      {viewingNormativa && (
+        <NormativaViewerModal
+          item={viewingNormativa}
+          onClose={() => setViewingNormativa(null)}
+        />
       )}
     </>
   );

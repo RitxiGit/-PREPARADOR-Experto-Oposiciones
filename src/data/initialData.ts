@@ -1,18 +1,13 @@
 import type { AppState, NormativaItem, SpecialtyId, SpecialtyOption, TopicItem } from '../types';
-import { BOE_226_GEOGRAFIA_HISTORIA, BOE_226_SISTEMAS_INFORMATICOS } from './boe226Data';
+import { BOE_226_GEOGRAFIA_HISTORIA } from './boe226Data';
+import { buildRecommendedSynergySelection, getTopicSynergyInfo } from '../utils/synergyEngine';
 
 export const SPECIALTIES: SpecialtyOption[] = [
   {
     id: 'geografia-historia',
     label: 'Geografía e Historia (Secundaria)',
-    shortLabel: 'Geografía e Historia · Secundaria',
+    shortLabel: 'Geografía e Historia · Secundaria Navarra',
     defaultTotalTopics: 72,
-  },
-  {
-    id: 'sistemas-informaticos',
-    label: 'Técnico en Sistemas Informáticos (FP)',
-    shortLabel: 'Técnico en Sistemas Informáticos · FP',
-    defaultTotalTopics: 65,
   },
 ];
 
@@ -32,7 +27,7 @@ export const INITIAL_NORMATIVA: NormativaItem[] = [
     title: 'Orden Foral 64/2022 (Evaluación en Navarra)',
     description: 'Criterios de calificación continua, medidas de refuerzo y promoción.',
     quote:
-      'Orden Foral 64/2022, Art. 5: Evaluación continua, formativa e integradora referida al grado de desarrollo de las competencias específicas.',
+      'Orden Foral 64/2022, Art. 5: Evaluación continua, formativa e integradora de las competencias específicas de Geografía e Historia en Secundaria.',
     verified: true,
   },
   {
@@ -41,7 +36,7 @@ export const INITIAL_NORMATIVA: NormativaItem[] = [
     title: 'Decreto Foral 72/2021 (Atención a la Diversidad)',
     description: 'DUA, CREENA y protocolos específicos de inclusión en centros forales.',
     quote:
-      'Decreto Foral 72/2021: Principios del Diseño Universal para el Aprendizaje (DUA) y respuesta educativa inclusiva en colaboración con el CREENA.',
+      'Decreto Foral 72/2021: Principios del Diseño Universal para el Aprendizaje (DUA) y respuesta educativa inclusiva en el aula de Geografía e Historia junto al CREENA.',
     verified: true,
   },
   {
@@ -551,7 +546,7 @@ Reacción institucional y popular en Navarra frente al proyecto presupuestario d
 
 const initialTopicMap = new Map(INITIAL_TOPICS.map((t) => [t.number, t]));
 
-export const ALL_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((boe, idx): TopicItem => {
+const RAW_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((boe, idx): TopicItem => {
   const existing = initialTopicMap.get(boe.n);
   const num = boe.n;
   const isNavarra = num === '04' || num === '05' || num === '06' || num === '14' || num === '25' || num === '35' || num === '36' || num === '68' || num === '70' || num === '72';
@@ -564,7 +559,6 @@ export const ALL_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((b
       ...existing,
       title: boe.title,
       block: boe.block,
-      selected: idx < 28,
     };
   }
 
@@ -574,11 +568,11 @@ export const ALL_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((b
     title: boe.title,
     block: boe.block,
     status: isReady ? 'ready' : isDrafting ? 'drafting' : 'pending',
-    synergyWith: idx > 0 ? `Tema ${BOE_226_GEOGRAFIA_HISTORIA[idx - 1].n}` : null,
-    synergyLabel: idx % 3 === 0 ? 'Sinergia 2x1' : isNavarra ? 'Navarra Específico' : null,
+    synergyWith: null,
+    synergyLabel: isNavarra ? 'Navarra Específico' : null,
     isNavarraSpecific: isNavarra,
     tanda,
-    selected: idx < 28,
+    selected: false,
     normativaCode: 'DF 67/2022 · Currículo CFN',
     aulaApplication: `Situación de Aprendizaje contextualizada en Navarra para el bloque de ${boe.block} (DF 67/2022).`,
     tribunalTip: `Vincula los saberes básicos de ${boe.block} con el entorno foral de Navarra y principios DUA (DF 72/2021).`,
@@ -599,6 +593,28 @@ export const ALL_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((b
   };
 });
 
+const INITIAL_RECOMMENDED_SELECTION = buildRecommendedSynergySelection(RAW_INITIAL_TOPICS, 28);
+
+export const ALL_INITIAL_TOPICS: TopicItem[] = RAW_INITIAL_TOPICS.map((t) => {
+  const isSelected = INITIAL_RECOMMENDED_SELECTION.selectedIds.has(t.id);
+  const syn = getTopicSynergyInfo(t, RAW_INITIAL_TOPICS);
+  const recommendedTanda = INITIAL_RECOMMENDED_SELECTION.recommendedTandas.get(t.id) ?? t.tanda;
+  return {
+    ...t,
+    selected: isSelected,
+    tanda: recommendedTanda,
+    synergyWith:
+      syn.connectedTopics.length > 0
+        ? syn.connectedTopics.slice(0, 2).map((c) => `Tema ${c.number}`).join(' y ')
+        : t.synergyWith,
+    synergyLabel: syn.isSynergy2x1
+      ? 'Sinergia 2x1'
+      : t.isNavarraSpecific
+        ? 'Navarra Específico'
+        : null,
+  };
+});
+
 export const DEFAULT_BLANK_SHEET_TEXT = `INTRODUCCIÓN:
 El relieve español como base territorial. Marco en Navarra con el Decreto Foral 67/2022.
 
@@ -614,145 +630,12 @@ Zócalo paleozoico herciniano roto en bloques. Orogenia alpina crea los Pirineos
 - Cordilleras exteriores: Pirineos (eje axil y prepirineo) y Béticas.
 - Depresiones: Ebro y Guadalquivir.`;
 
-export const INITIAL_NORMATIVA_FP: NormativaItem[] = [
-  {
-    id: 'lo-3-2022',
-    code: 'Ley Orgánica 3/2022',
-    title: 'Ley Orgánica 3/2022 (Ordenación de la FP)',
-    description: 'Sistema dual general e intensivo, resultados de aprendizaje y digitalización.',
-    quote:
-      'Ley Orgánica 3/2022: Formación Profesional Dual y digitalización aplicada a los sectores productivos y tecnológicos.',
-    verified: true,
-  },
-  {
-    id: 'df-39-2024',
-    code: 'Decreto Foral 39/2024',
-    title: 'Decreto Foral 39/2024 (FP en Navarra)',
-    description: 'Currículo de módulos profesionales y formación en centros de trabajo en la CFN.',
-    quote:
-      'Decreto Foral 39/2024 de Navarra: Resultados de aprendizaje y criterios de evaluación en los ciclos formativos forales.',
-    verified: true,
-  },
-  {
-    id: 'df-72-2021-fp',
-    code: 'Decreto Foral 72/2021',
-    title: 'Decreto Foral 72/2021 (Inclusión y DUA en FP)',
-    description: 'Adaptaciones metodológicas y accesibilidad en talleres y laboratorios informáticos.',
-    quote:
-      'Decreto Foral 72/2021: Principios DUA para garantizar la igualdad de oportunidades y accesibilidad tecnológica.',
-    verified: true,
-  },
-  {
-    id: 'rd-659-2023',
-    code: 'Real Decreto 659/2023',
-    title: 'Real Decreto 659/2023 (Régimen FP)',
-    description: 'Módulos profesionales de Digitalización, Sostenibilidad e Innovación.',
-    quote:
-      'Real Decreto 659/2023: Competencias transversales en ciberseguridad y entornos cloud aplicados.',
-    verified: false,
-  },
-];
-
-export const ALL_SYSTEMS_TOPICS: TopicItem[] = BOE_226_SISTEMAS_INFORMATICOS.map((boe, idx): TopicItem => {
-  const num = boe.n;
-  const tanda: 1 | 2 | 3 | 4 = idx < 7 ? 1 : idx < 13 ? 2 : idx < 20 ? 3 : 4;
-  const isReady = idx < 10;
-  const isDrafting = idx >= 10 && idx < 18;
-  const isNavarra = num === '04' || num === '11' || num === '18' || num === '26' || num === '55';
-
-  return {
-    id: `tema-fp-${num}`,
-    number: num,
-    title: boe.title,
-    block: boe.block,
-    status: isReady ? 'ready' : isDrafting ? 'drafting' : 'pending',
-    synergyWith: idx > 0 ? `Tema ${BOE_226_SISTEMAS_INFORMATICOS[idx - 1].n}` : null,
-    synergyLabel: idx % 2 === 0 ? 'Sinergia 2x1' : isNavarra ? 'FP Navarra' : null,
-    isNavarraSpecific: isNavarra,
-    tanda,
-    selected: idx < 26,
-    normativaCode: 'DF 39/2024 · FP Navarra',
-    aulaApplication: `Práctica en taller informático de FP Navarra: configuración real en laboratorio de ${boe.title}.`,
-    tribunalTip: 'En FP Navarra (DF 39/2024 y LO 3/2022), fundamenta la aplicación con resultados de aprendizaje y evaluación competencial.',
-    intro: `El dominio de "${boe.title}" resulta nuclear en el perfil profesional del Técnico en Sistemas Informáticos y Redes. Conforme al Decreto Foral 39/2024 y la Ley Orgánica 3/2022 de FP en Navarra, este módulo capacita al alumnado para responder a los estándares del tejido tecnológico foral.`,
-    body: `1. FUNDAMENTOS TÉCNICOS Y ARQUITECTURA\nDesarrollo técnico riguroso de los principios operativos de ${boe.title}.\n\n2. IMPLANTACIÓN PRÁCTICA Y CASOS DE USO\nConfiguración paso a paso en entorno de laboratorio, herramientas de diagnóstico y mejores prácticas industriales.`,
-    conclusion: `En el aula técnica de FP en Navarra (DF 39/2024), se plantea una práctica orientada al aprendizaje basado en retos (ABR) integrando medidas DUA (DF 72/2021) y estándares de ciberseguridad.`,
-    mnemonics: [
-      {
-        id: `mn-fp-${num}-1`,
-        title: `Regla clave Tema ${num}`,
-        detail: 'Secuencia de verificación técnica: Diagnóstico -> Configuración -> Pruebas -> Documentación.',
-      },
-    ],
-    sources: [],
-    lastModified: isReady ? 'hoy' : 'pendiente',
-    lastStudiedDaysAgo: isReady ? 2 : 12,
-    nextReviewStage: isReady ? 'R2' : 'R1',
-  };
-});
-
-export const DEFAULT_BLANK_SHEET_FP_TEXT = `INTRODUCCIÓN:
-Concepto y rol del Técnico en Sistemas Informáticos en Navarra (DF 39/2024 y LO 3/2022).
-
-1. ARQUITECTURA Y PRINCIPIOS:
-- Componentes fundamentales y flujo de datos.
-- Protocolos y estándares internacionales.
-- Medidas de rendimiento y tolerancia a fallos.
-
-2. APLICACIÓN EN TALLER:
-- Configuración en laboratorios de FP en Navarra.
-- Buenas prácticas de seguridad y documentación.`;
-
 export function createInitialAppState(
-  specialty: SpecialtyId = 'geografia-historia',
-  userName?: string | null,
-  profileId?: string
+  _specialty: SpecialtyId = 'geografia-historia',
+  userName?: string | null
 ): AppState {
-  if (specialty === 'sistemas-informaticos') {
-    return {
-      userName: userName ?? 'Usuario 2 · Sistemas Informáticos',
-      currentUserProfileId: profileId ?? 'usuario-2',
-      dismissedMilestones: [],
-      activeScreen: 1,
-      activeTopicId: 'tema-fp-04',
-      tribunal: {
-        specialty: 'sistemas-informaticos',
-        totalTopics: 65,
-        ballsDrawn: 5,
-        targetTopics: 26,
-        uploadedGuideName: 'BOE_226_Temarios_Oficiales_1993.pdf',
-        uploadedGuideSize: '1.4 MB',
-        extractedEpigraphs: [
-          'BOE núm. 226 · Orden de 9 de septiembre de 1993 (Oficial)',
-          '65 temas oficiales de Técnico en Sistemas Informáticos en 6 bloques temáticos',
-          'Currículo FP Navarra: DF 39/2024, LO 3/2022 y DUA (DF 72/2021)',
-        ],
-      },
-      normativa: INITIAL_NORMATIVA_FP,
-      topics: ALL_SYSTEMS_TOPICS,
-      reviewSessionsCount: 14,
-      streakDays: 5,
-      completedReviewMilestones: {
-        't1-R1': true,
-        't1-R2': true,
-        't1-R3': false,
-        't1-R4': false,
-      },
-      blankSheet: {
-        topicId: 'tema-fp-04',
-        titleText: 'Tema 04: Almacenamiento masivo: HDD, SSD NVMe M.2 y controladoras RAID',
-        recallText: DEFAULT_BLANK_SHEET_FP_TEXT,
-        remainingSeconds: 26 * 60,
-        initialSeconds: 30 * 60,
-        isRunning: false,
-        isComparing: false,
-      },
-    };
-  }
-
   return {
-    userName: userName ?? 'Usuario 1 · Geografía e Historia',
-    currentUserProfileId: profileId ?? 'usuario-1',
+    userName: userName ?? 'Opositor · Geografía e Historia',
     dismissedMilestones: [],
     activeScreen: 1,
     activeTopicId: 'tema-04',
@@ -761,6 +644,8 @@ export function createInitialAppState(
       totalTopics: 72,
       ballsDrawn: 5,
       targetTopics: 28,
+      daysUntilExam: 180,
+      weeklyStudyHours: 20,
       uploadedGuideName: 'BOE_226_Temarios_Oficiales_1993.pdf',
       uploadedGuideSize: '1.4 MB',
       extractedEpigraphs: [

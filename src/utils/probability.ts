@@ -177,3 +177,103 @@ export function evaluateRecallLocally(recallText: string, masterText: string): L
     missingHighlights: missingHighlights.slice(0, 6),
   };
 }
+
+export type StudyViabilityLevel = 'Óptimo' | 'Ajustado' | 'Sobrecarga';
+
+export interface TandaScheduleInfo {
+  tandaNum: 1 | 2 | 3 | 4;
+  weeksDuration: number;
+  startWeek: number;
+  endWeek: number;
+  topicsPerWeek: number;
+  hoursPerTopic: number;
+}
+
+export interface StudyPacePlan {
+  daysUntilExam: number;
+  weeklyStudyHours: number;
+  totalWeeks: number;
+  totalAvailableHours: number;
+  hoursPerTargetTopic: number;
+  topicsPerWeek: number;
+  viability: StudyViabilityLevel;
+  viabilityDetail: string;
+  tandas: TandaScheduleInfo[];
+}
+
+export function computeStudyPacePlan(params: {
+  daysUntilExam?: number;
+  weeklyStudyHours?: number;
+  targetTopics: number;
+  tandaTopicCounts?: [number, number, number, number];
+}): StudyPacePlan {
+  const days = Math.max(7, Math.min(1095, Math.round(params.daysUntilExam ?? 180)));
+  const weeklyHours = Math.max(1, Math.min(100, Number((params.weeklyStudyHours ?? 20).toFixed(1))));
+  const target = Math.max(1, Math.round(params.targetTopics || 28));
+
+  const totalWeeks = Math.max(1, Number((days / 7).toFixed(1)));
+  const totalAvailableHours = Math.round((days / 7) * weeklyHours);
+  const hoursPerTargetTopic = Number((totalAvailableHours / target).toFixed(1));
+  const topicsPerWeek = Number((target / totalWeeks).toFixed(1));
+
+  let viability: StudyViabilityLevel = 'Óptimo';
+  let viabilityDetail =
+    'Margen holgado para redactar los temas con rigor foral y consolidar los 4 hitos de repaso (R1–R4).';
+  if (hoursPerTargetTopic < 9) {
+    viability = 'Sobrecarga';
+    viabilityDetail =
+      'Menos de 9 h por tema: conviene aumentar las horas semanales, ampliar el plazo o ajustar la meta aprovechando sinergias.';
+  } else if (hoursPerTargetTopic < 14) {
+    viability = 'Ajustado';
+    viabilityDetail =
+      'Ritmo exigente (9–14 h/tema): viable apoyándote en las Cajas 1 y 3 reutilizables y sinergias 2x1.';
+  }
+
+  const rawCounts = params.tandaTopicCounts ?? [
+    Math.ceil(target * 0.25),
+    Math.ceil(target * 0.25),
+    Math.ceil(target * 0.25),
+    Math.max(1, target - Math.ceil(target * 0.25) * 3),
+  ];
+  const weights = rawCounts.map((c) => Math.max(1, c));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0);
+
+  let cursorWeek = 1;
+  const tandas: TandaScheduleInfo[] = ([1, 2, 3, 4] as const).map((tandaNum, idx) => {
+    const share = weights[idx] / totalWeight;
+    const weeksDuration = Math.max(1, Number((totalWeeks * share).toFixed(1)));
+    const startWeek = Number(cursorWeek.toFixed(1));
+    const endWeek =
+      idx === 3
+        ? Math.max(startWeek, Math.round(totalWeeks))
+        : Number((cursorWeek + weeksDuration - 0.1).toFixed(1));
+    cursorWeek = endWeek + 0.1;
+
+    const countInTanda = rawCounts[idx] > 0 ? rawCounts[idx] : Math.max(1, Math.round(target / 4));
+    const tandaTopicsPerWeek = Number((countInTanda / Math.max(0.5, weeksDuration)).toFixed(1));
+    const tandaHours = weeksDuration * weeklyHours;
+    const tandaHoursPerTopic = Number((tandaHours / countInTanda).toFixed(1));
+
+    return {
+      tandaNum,
+      weeksDuration,
+      startWeek: Math.max(1, Math.round(startWeek)),
+      endWeek: Math.max(Math.max(1, Math.round(startWeek)), Math.round(endWeek)),
+      topicsPerWeek: tandaTopicsPerWeek,
+      hoursPerTopic: tandaHoursPerTopic,
+    };
+  });
+
+  return {
+    daysUntilExam: days,
+    weeklyStudyHours: weeklyHours,
+    totalWeeks,
+    totalAvailableHours,
+    hoursPerTargetTopic,
+    topicsPerWeek,
+    viability,
+    viabilityDetail,
+    tandas,
+  };
+}
+

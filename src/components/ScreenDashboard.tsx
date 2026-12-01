@@ -4,7 +4,6 @@ import {
   Bookmark,
   ChevronDown,
   Clock,
-  Cloud,
   Download,
   FileDown,
   FileText,
@@ -22,8 +21,9 @@ import { downloadTopicAsDocx } from '../utils/exporters';
 import { savePdfBlob } from '../utils/pdfStorage';
 import { summarizePdfIntoTopicBoxes } from '../utils/pdfSummarize';
 import { calculateAtLeastOneProbability, countWords } from '../utils/probability';
+import { stripHtmlToPlainText } from '../utils/richText';
 import { parseTopicsJsonFile } from '../utils/syllabusParser';
-import { GoogleDriveModal } from './GoogleDriveModal';
+import { formatExactTimestamp } from '../utils/versionHistory';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 import { InfoButton } from './InfoButton';
 
@@ -37,6 +37,11 @@ interface ScreenDashboardProps {
   onStartBlankSheet: (topicId: string) => void;
   onOpenPdfModal: (topicId: string, sourceId?: string | null) => void;
   onUpsertTopicsFromPdf: (importedTopics: TopicItem[]) => void;
+  onLoadTopicsFromJson?: (
+    importedTopics: TopicItem[],
+    fileName: string,
+    sizeLabel: string
+  ) => void;
   onToggleTopicSelection: (topicId: string) => void;
   onOptimizeBlock: (blockName: string) => void;
 }
@@ -51,13 +56,14 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   onStartBlankSheet,
   onOpenPdfModal,
   onUpsertTopicsFromPdf,
+  onLoadTopicsFromJson,
   onToggleTopicSelection,
   onOptimizeBlock,
 }) => {
   const multiPdfInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TopicStatus>('all');
-  const [selectionScope, setSelectionScope] = useState<'selected' | 'all'>('selected');
+  const [selectionScope, setSelectionScope] = useState<'selected' | 'all'>('all');
   const [viewMode, setViewMode] = useState<'blocks' | 'grid'>('blocks');
 
   const [importProgress, setImportProgress] = useState<string | null>(null);
@@ -65,11 +71,13 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [blockNotice, setBlockNotice] = useState<string | null>(null);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
-  const [showDriveModal, setShowDriveModal] = useState(false);
 
   const [openExportCardId, setOpenExportCardId] = useState<string | null>(null);
   const [exportingDocxId, setExportingDocxId] = useState<string | null>(null);
-  const [previewTopic, setPreviewTopic] = useState<TopicItem | null>(null);
+  const [previewTopicId, setPreviewTopicId] = useState<string | null>(null);
+  const previewTopic = previewTopicId
+    ? topics.find((t) => t.id === previewTopicId) ?? null
+    : null;
 
   useEffect(() => {
     if (!importSuccess) return;
@@ -170,101 +178,6 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
       ? Math.round((readyTopics.length / selectedTopics.length) * 100)
       : 0;
 
-  const handleDriveImportBlob = async (file: Blob, fileName: string) => {
-    const specialtyLabel = specialtyObj.label;
-    const verifiedCodes = normativa.filter((n) => n.verified).map((n) => n.code);
-    const normativaCodes =
-      verifiedCodes.length > 0 ? verifiedCodes : normativa.slice(0, 3).map((n) => n.code);
-    const existingBlocks = Array.from(new Set(topics.map((t) => t.block).filter(Boolean)));
-
-    setImportError(null);
-    setImportSuccess(null);
-
-    const matchNum = fileName.match(/\b(\d{1,2})\b/);
-    const fallbackNumber = matchNum ? matchNum[1].padStart(2, '0') : String(topics.length + 1).padStart(2, '0');
-
-    const summary = await summarizePdfIntoTopicBoxes({
-      file,
-      fileName,
-      specialty: specialtyLabel,
-      normativaList: normativaCodes,
-      fallbackNumber,
-      existingBlocks,
-    });
-
-    const paddedNumber = (summary.topicNumber || fallbackNumber)
-      .replace(/\D/g, '')
-      .slice(0, 2)
-      .padStart(2, '0');
-
-    const sourceId = `src-drive-${Date.now()}`;
-    await savePdfBlob(sourceId, file);
-
-    const nowLabel = new Date().toLocaleString('es-ES', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-
-    const totalSummaryWords = countWords(
-      `${summary.intro}\n${summary.body}\n${summary.conclusion}`
-    );
-
-    const importedItem: TopicItem = {
-      id: `tema-drive-${paddedNumber}-${Date.now()}`,
-      number: paddedNumber,
-      title: summary.topicTitle || fileName.replace(/\.(pdf|txt)$/i, ''),
-      block: summary.block || 'Temario Importado Drive',
-      status: totalSummaryWords >= 550 ? 'ready' : 'drafting',
-      synergyWith: null,
-      synergyLabel: 'Google Drive · Resumen IA',
-      isNavarraSpecific: false,
-      tanda: 1,
-      selected: true,
-      normativaCode: summary.normativaCode || normativaCodes[0] || 'DF 67/2022',
-      aulaApplication: summary.aulaApplication || 'Situación de Aprendizaje en Navarra.',
-      tribunalTip:
-        summary.tribunalTip ||
-        'Relaciona los saberes básicos con el Decreto Foral 67/2022 y medidas DUA.',
-      intro: summary.intro,
-      body: summary.body,
-      conclusion: summary.conclusion,
-      pdfStartPage: 1,
-      versions: [
-        {
-          id: `ver-drive-${Date.now()}`,
-          label: 'v1 · Resumen IA Normativa',
-          createdAt: nowLabel,
-          intro: summary.intro,
-          body: summary.body,
-          conclusion: summary.conclusion,
-        },
-      ],
-      mnemonics: (summary.mnemonics ?? []).map((mn, idx) => ({
-        id: `mn-drive-${Date.now()}-${idx}`,
-        title: mn.title,
-        detail: mn.detail,
-      })),
-      sources: [
-        {
-          id: sourceId,
-          name: fileName,
-          pages: 'Pág 1',
-          startPage: 1,
-          hasLocalFile: true,
-        },
-      ],
-      lastModified: 'ahora',
-      lastStudiedDaysAgo: 0,
-      nextReviewStage: 'R1',
-    };
-
-    onUpsertTopicsFromPdf([importedItem]);
-    setViewMode('blocks');
-    setImportSuccess(`Tema "${importedItem.title}" importado desde Google Drive y resumido en Cajas 1–4.`);
-  };
-
   const handleImportTopicPdfs = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const fileList = e.target.files;
     if (!fileList || fileList.length === 0) return;
@@ -281,6 +194,8 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     setImportSuccess(null);
 
     const imported: TopicItem[] = [];
+    let jsonTopicsImported = 0;
+    let pdfTopicsImported = 0;
 
     try {
       for (let i = 0; i < files.length; i += 1) {
@@ -296,12 +211,33 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
             file.name,
             normativaCodes[0] || 'DF 67/2022'
           );
-          if (parsedFromJson && parsedFromJson.length > 0) {
-            const jsonBlobId = `src-json-${Date.now()}-${i}`;
-            await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
-            imported.push(...parsedFromJson);
-            continue;
+          if (!parsedFromJson || parsedFromJson.length === 0) {
+            throw new Error(
+              `El archivo "${file.name}" no contiene un formato JSON de temario válido ({ "titulo": "...", "contenido": [{ "tema": 1, "titulo": "...", "contenido": "..." }] }).`
+            );
           }
+
+          const sizeKb = Math.max(1, Math.round(file.size / 1024));
+          const sizeLabel =
+            sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+          if (files.length === 1 && parsedFromJson.length > 1 && onLoadTopicsFromJson) {
+            const jsonBlobId = `src-json-master-${Date.now()}`;
+            await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
+            onLoadTopicsFromJson(parsedFromJson, file.name, sizeLabel);
+            setSelectionScope('all');
+            setViewMode('blocks');
+            setImportSuccess(
+              `Cargados ${parsedFromJson.length} temas desde "${file.name}" con sus números, títulos reales y contenidos agrupados por bloques.`
+            );
+            return;
+          }
+
+          const jsonBlobId = `src-json-${Date.now()}-${i}`;
+          await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
+          imported.push(...parsedFromJson);
+          jsonTopicsImported += parsedFromJson.length;
+          continue;
         }
 
         const matchNum = file.name.match(/\b(\d{1,2})\b/);
@@ -330,16 +266,17 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           await savePdfBlob(sourceId, file);
         }
 
-        const nowLabel = new Date().toLocaleString('es-ES', {
-          day: '2-digit',
-          month: '2-digit',
-          hour: '2-digit',
-          minute: '2-digit',
-        });
+        const nowLabel = formatExactTimestamp();
 
         const totalSummaryWords = countWords(
           `${summary.intro}\n${summary.body}\n${summary.conclusion}`
         );
+
+        const mappedMnemonics = (summary.mnemonics ?? []).map((mn, idx) => ({
+          id: `mn-pdf-${Date.now()}-${i}-${idx}`,
+          title: mn.title,
+          detail: mn.detail,
+        }));
 
         imported.push({
           id: `tema-pdf-${paddedNumber}-${Date.now()}-${i}`,
@@ -364,18 +301,17 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           versions: [
             {
               id: `ver-ai-${Date.now()}-${i}`,
+              versionNumber: 1,
+              originLabel: 'Resumen IA Normativa',
               label: 'v1 · Resumen IA Normativa',
               createdAt: nowLabel,
               intro: summary.intro,
               body: summary.body,
               conclusion: summary.conclusion,
+              mnemonics: mappedMnemonics,
             },
           ],
-          mnemonics: (summary.mnemonics ?? []).map((mn, idx) => ({
-            id: `mn-pdf-${Date.now()}-${i}-${idx}`,
-            title: mn.title,
-            detail: mn.detail,
-          })),
+          mnemonics: mappedMnemonics,
           sources: isPdf
             ? [
                 {
@@ -391,20 +327,28 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           lastStudiedDaysAgo: 0,
           nextReviewStage: 'R1',
         });
+        pdfTopicsImported += 1;
       }
 
       if (imported.length > 0) {
         onUpsertTopicsFromPdf(imported);
         setViewMode('blocks');
-        setImportSuccess(
-          `${imported.length} ${imported.length === 1 ? 'tema resumido' : 'temas resumidos'} y agrupados por bloques normativos. Puedes seleccionarlos, imprimirlos o abrir su editor.`
-        );
+        setSelectionScope('all');
+        if (jsonTopicsImported > 0 && pdfTopicsImported === 0) {
+          setImportSuccess(
+            `${jsonTopicsImported} ${jsonTopicsImported === 1 ? 'tema cargado' : 'temas cargados'} desde JSON y sincronizados por bloques con su título y contenido.`
+          );
+        } else {
+          setImportSuccess(
+            `${imported.length} ${imported.length === 1 ? 'tema incorporado' : 'temas incorporados'} y agrupados por bloques normativos. Puedes seleccionarlos, imprimirlos o abrir su editor.`
+          );
+        }
       }
     } catch (err: unknown) {
       setImportError(
         err instanceof Error
           ? err.message
-          : 'No se pudo completar el resumen automático desde el PDF.'
+          : 'No se pudo procesar el archivo seleccionado.'
       );
     } finally {
       setImportProgress(null);
@@ -422,7 +366,10 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   };
 
   const renderTopicCard = (topic: TopicItem) => {
-    const totalWords = countWords(`${topic.intro}\n${topic.body}\n${topic.conclusion}`);
+    const effectiveBody = stripHtmlToPlainText(topic.body).trim()
+      ? topic.body
+      : topic.jsonContent ?? '';
+    const totalWords = countWords(`${topic.intro}\n${effectiveBody}\n${topic.conclusion}`);
     const isReady = topic.status === 'ready';
     const isDrafting = topic.status === 'drafting';
 
@@ -458,7 +405,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         key={topic.id}
         className={`rounded-xl p-3.5 transition-all bg-paper flex flex-col justify-between ${
           !topic.selected
-            ? 'border border-dashed border-slate-300 opacity-80'
+            ? 'border border-dashed border-slate-300 opacity-85'
             : topic.id === 'tema-04'
               ? 'border-2 border-slateBlue/40 shadow-xs'
               : 'border border-slate-200 shadow-xs'
@@ -480,9 +427,9 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 />
               </label>
               <div
-                className={`w-7 h-7 rounded-lg flex items-center justify-center font-mono font-bold text-xs shrink-0 ${numBoxStyle}`}
+                className={`px-2 py-0.5 rounded-md flex items-center justify-center font-mono font-bold text-[11px] shrink-0 whitespace-nowrap ${numBoxStyle}`}
               >
-                {topic.number}
+                TEMA {topic.number}
               </div>
             </div>
             <span
@@ -495,7 +442,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           <button
             type="button"
             onClick={() => onOpenTopic(topic.id)}
-            className="text-left w-full group mt-2.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded"
+            className="text-left w-full group mt-2.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
           >
             <h3 className="text-xs font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug">
               {topic.title}
@@ -528,7 +475,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 aria-expanded={isExportMenuOpen}
                 aria-haspopup="menu"
                 title="Descargar en PDF o Word"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-1.5 py-0.5 rounded border border-slate-300 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-1.5 py-0.5 rounded border border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3 h-3 text-slateBlue shrink-0" />
                 <span>{exportingDocxId === topic.id ? '...' : 'Descargar'}</span>
@@ -546,9 +493,9 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                     role="menuitem"
                     onClick={() => {
                       setOpenExportCardId(null);
-                      setPreviewTopic(topic);
+                      setPreviewTopicId(topic.id);
                     }}
-                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2"
+                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
                   >
                     <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
                     <span>PDF (2 caras)</span>
@@ -716,19 +663,6 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 <InfoButton guideKey="pdfOfficial" />
               </div>
 
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setShowDriveModal(true)}
-                  className="px-3 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                  title="Importar PDFs directamente desde tu cuenta de Google Drive"
-                >
-                  <Cloud className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                  <span>Google Drive</span>
-                </button>
-                <InfoButton guideKey="googleDrive" />
-              </div>
-
               {/* Selector de vista: Bloques vs Cuadrícula */}
               <div className="flex items-center gap-1 bg-paperDark p-1 rounded-lg border border-slate-200/70 text-[11px]">
                 <button
@@ -874,7 +808,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           {importError && (
             <div className="bg-amberLight border border-amberAlert/40 text-amber-900 rounded-lg px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
               <span>
-                <strong>No se pudo resumir el PDF:</strong> {importError}
+                <strong>No se pudo procesar el archivo:</strong> {importError}
               </span>
               <button
                 type="button"
@@ -964,14 +898,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         <TopicPrintPreviewModal
           topic={previewTopic}
           specialty={tribunal.specialty}
-          onClose={() => setPreviewTopic(null)}
-        />
-      )}
-
-      {showDriveModal && (
-        <GoogleDriveModal
-          onImportBlob={handleDriveImportBlob}
-          onClose={() => setShowDriveModal(false)}
+          onClose={() => setPreviewTopicId(null)}
         />
       )}
     </>

@@ -1,29 +1,34 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Calendar,
   Check,
   ChevronRight,
+  Clock,
   Download,
   FileText,
   Loader2,
   Plus,
   RefreshCw,
+  RotateCcw,
   Scale,
   Trash2,
   TrendingUp,
-  UploadCloud,
+  Upload,
   X,
 } from 'lucide-react';
 import { SPECIALTIES } from '../data/initialData';
-import type { NormativaItem, SpecialtyId, TopicItem, TribunalConfig } from '../types';
+import type { NormativaItem, TopicItem, TribunalConfig } from '../types';
 import {
   buildProbabilityCurveRows,
   calculateAtLeastOneProbability,
+  computeStudyPacePlan,
   computeSweetSpot,
 } from '../utils/probability';
 import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
 import {
   extractSyllabusFromUploadedFile,
+  parseTopicsJsonFile,
   type ExtractedSyllabusTopic,
 } from '../utils/syllabusParser';
 import { InfoButton } from './InfoButton';
@@ -34,17 +39,21 @@ interface ScreenDiagnosticProps {
   topics: TopicItem[];
   reviewSessionsCount: number;
   streakDays: number;
-  userName: string | null;
   onUpdateTribunal: (patch: Partial<TribunalConfig>) => void;
-  onChangeSpecialty?: (specialtyId: SpecialtyId) => void;
   onApplyExtractedSyllabus?: (
     extracted: ExtractedSyllabusTopic[],
+    fileName: string,
+    sizeLabel: string
+  ) => void;
+  onLoadTopicsFromJson?: (
+    topics: TopicItem[],
     fileName: string,
     sizeLabel: string
   ) => void;
   onUploadLegislationFiles?: (files: File[]) => Promise<void>;
   onDeleteNormativa?: (id: string) => void;
   onToggleNormativa: (id: string) => void;
+  onResetWorkspace?: () => void;
   onNextScreen: () => void;
   onGoToDashboard: () => void;
 }
@@ -55,13 +64,13 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
   topics,
   reviewSessionsCount,
   streakDays,
-  userName,
   onUpdateTribunal,
-  onChangeSpecialty,
   onApplyExtractedSyllabus,
+  onLoadTopicsFromJson,
   onUploadLegislationFiles,
   onDeleteNormativa,
   onToggleNormativa,
+  onResetWorkspace,
   onNextScreen,
   onGoToDashboard,
 }) => {
@@ -72,12 +81,19 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
   const [uploadingLegislation, setUploadingLegislation] = useState(false);
   const [lastExtractedTopics, setLastExtractedTopics] = useState<ExtractedSyllabusTopic[]>([]);
   const [diagNotice, setDiagNotice] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (!diagNotice) return;
     const timer = window.setTimeout(() => setDiagNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [diagNotice]);
+
+  useEffect(() => {
+    if (!confirmReset) return;
+    const timer = window.setTimeout(() => setConfirmReset(false), 5000);
+    return () => window.clearTimeout(timer);
+  }, [confirmReset]);
 
   const activeSpecialtyObj =
     SPECIALTIES.find((s) => s.id === tribunal.specialty) ?? SPECIALTIES[0];
@@ -94,6 +110,19 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
     tribunal.targetTopics
   );
 
+  const pacePlan = computeStudyPacePlan({
+    daysUntilExam: tribunal.daysUntilExam,
+    weeklyStudyHours: tribunal.weeklyStudyHours,
+    targetTopics: tribunal.targetTopics,
+  });
+
+  const viabilityBadgeCls =
+    pacePlan.viability === 'Óptimo'
+      ? 'bg-salviaLight text-salvia border-salvia/30'
+      : pacePlan.viability === 'Ajustado'
+        ? 'bg-amberLight text-amberAlert border-amberAlert/35'
+        : 'bg-red-100 text-red-700 border-red-300';
+
   const verifiedCount = normativa.filter((item) => item.verified).length;
 
   const progressStats = useMemo(() => {
@@ -101,6 +130,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
     const ready = selected.filter((t) => t.status === 'ready');
     const drafting = selected.filter((t) => t.status === 'drafting');
     const blocksCount = new Set(selected.map((t) => t.block).filter(Boolean)).size;
+    const totalBlocksCount = new Set(topics.map((t) => t.block).filter(Boolean)).size;
     const goalPct =
       tribunal.targetTopics > 0
         ? Math.min(100, Math.round((ready.length / tribunal.targetTopics) * 100))
@@ -115,25 +145,11 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
       readyCount: ready.length,
       draftingCount: drafting.length,
       blocksCount,
+      totalBlocksCount,
       goalPct,
       actualProb,
     };
   }, [topics, tribunal.targetTopics, tribunal.totalTopics, tribunal.ballsDrawn]);
-
-  const handleSpecialtyChange = (specialtyId: SpecialtyId) => {
-    if (onChangeSpecialty) {
-      onChangeSpecialty(specialtyId);
-      return;
-    }
-    const spec = SPECIALTIES.find((s) => s.id === specialtyId);
-    const nextTotal = spec?.defaultTotalTopics ?? 72;
-    const nextSweet = computeSweetSpot(nextTotal, tribunal.ballsDrawn).sweetTopics;
-    onUpdateTribunal({
-      specialty: specialtyId,
-      totalTopics: nextTotal,
-      targetTopics: nextSweet,
-    });
-  };
 
   const handleProcessFile = async (file: File) => {
     const sizeKb = Math.max(1, Math.round(file.size / 1024));
@@ -142,6 +158,29 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
     setExtractingGuide(true);
     try {
       await savePdfBlob('master-guide', file, file.name, 'master-guide');
+      const isJson = file.type === 'application/json' || file.name.toLowerCase().endsWith('.json');
+      if (isJson) {
+        const jsonText = await file.text();
+        const parsedTopics = parseTopicsJsonFile(jsonText, file.name, 'Decreto Foral 67/2022');
+        if (parsedTopics && parsedTopics.length > 0) {
+          setLastExtractedTopics(
+            parsedTopics.map((t) => ({
+              number: t.number,
+              title: t.title,
+              block: t.block,
+            }))
+          );
+          if (onLoadTopicsFromJson) {
+            onLoadTopicsFromJson(parsedTopics, file.name, sizeLabel);
+          }
+          setDiagNotice(
+            `¡Cargados ${parsedTopics.length} temas con su título y contenido desde "${file.name}" en toda la aplicación!`
+          );
+          setExtractingGuide(false);
+          return;
+        }
+      }
+
       const result = await extractSyllabusFromUploadedFile(file, tribunal.specialty);
 
       setLastExtractedTopics(result.topics);
@@ -167,11 +206,11 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           extractedTopicsCount: result.topics.length || undefined,
         });
         setDiagNotice(
-          `Archivo "${file.name}" guardado en la base de datos. Si el PDF es escaneado o sin índice numerado, se mantienen los títulos oficiales actuales.`
+          `Archivo "${file.name}" guardado en este navegador. Si el PDF es escaneado o sin índice numerado, se mantienen los títulos oficiales actuales.`
         );
       }
     } catch {
-      setDiagNotice(`No se pudo procesar "${file.name}". Revisa que sea un PDF o TXT válido.`);
+      setDiagNotice(`No se pudo procesar "${file.name}". Revisa que sea un PDF, TXT o JSON válido.`);
     } finally {
       setExtractingGuide(false);
     }
@@ -247,7 +286,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           <InfoButton guideKey="probability" />
         </div>
         <p className="text-xs text-inkMuted mt-0.5">
-          Analiza tus probabilidades exactas ante el tribunal en Navarra, carga tu temario oficial y activa la legislación aplicable por especialidad.
+          Analiza tus probabilidades exactas ante el tribunal en Navarra, carga tu temario oficial (PDF, TXT o JSON) y activa la legislación aplicable.
         </p>
       </div>
 
@@ -274,7 +313,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           <div className="flex items-center gap-2">
             <TrendingUp className="w-4 h-4 text-salvia shrink-0" />
             <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-              {userName ? `Progreso actual de ${userName}` : 'Progreso actual de tu preparación'}
+              Progreso actual de tu preparación
             </h2>
           </div>
           <button
@@ -323,7 +362,9 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
             </span>
             <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
               <span className="text-lg font-black text-ink">{progressStats.blocksCount}</span>
-              <span className="text-[11px] text-inkMuted">bloques</span>
+              <span className="text-[11px] text-inkMuted">
+                / {progressStats.totalBlocksCount} bloques
+              </span>
             </div>
             <p className="text-[10px] text-inkMuted mt-1">
               {verifiedCount}/{normativa.length} leyes activas
@@ -346,32 +387,23 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Formulario Compacto + Drag & Drop */}
+        {/* Formulario Compacto + Tiempo + Drag & Drop */}
         <div className="lg:col-span-5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
           <h2 className="text-xs font-bold uppercase tracking-wider text-inkMuted">
-            Parámetros del Tribunal
+            Parámetros del Tribunal y Tiempo
           </h2>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div>
-              <label
-                htmlFor="diag-specialty"
-                className="block text-[11px] font-semibold text-ink mb-1"
-              >
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+            <div className="sm:col-span-2">
+              <span className="block text-[11px] font-semibold text-ink mb-1">
                 Especialidad
-              </label>
-              <select
-                id="diag-specialty"
-                value={tribunal.specialty}
-                onChange={(e) => handleSpecialtyChange(e.target.value as SpecialtyId)}
-                className="w-full text-xs bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
-              >
-                {SPECIALTIES.map((spec) => (
-                  <option key={spec.id} value={spec.id}>
-                    {spec.label}
-                  </option>
-                ))}
-              </select>
+              </span>
+              <div className="w-full text-xs bg-paper border border-slate-300 rounded-md px-2.5 py-1.5 text-ink font-semibold flex items-center justify-between gap-2">
+                <span>Geografía e Historia (Secundaria)</span>
+                <span className="text-[10px] font-mono text-slateBlue bg-slateBlueLight px-1.5 py-0.5 rounded">
+                  Navarra
+                </span>
+              </div>
             </div>
 
             <div>
@@ -384,11 +416,11 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
               <input
                 id="diag-total-topics"
                 type="number"
-                min={10}
+                min={1}
                 max={120}
                 value={tribunal.totalTopics}
                 onChange={(e) => {
-                  const val = Math.max(10, Math.min(120, Number(e.target.value) || 72));
+                  const val = Math.max(1, Math.min(120, Number(e.target.value) || 72));
                   onUpdateTribunal({
                     totalTopics: val,
                     targetTopics: Math.min(tribunal.targetTopics, val),
@@ -443,6 +475,114 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                 }}
                 className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
               />
+            </div>
+          </div>
+
+          {/* Parámetros de Tiempo Disponibles */}
+          <div className="pt-2 border-t border-slate-100 space-y-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label
+                  htmlFor="diag-days-exam"
+                  className="block text-[11px] font-semibold text-ink mb-1"
+                >
+                  Días hasta examen
+                </label>
+                <input
+                  id="diag-days-exam"
+                  type="number"
+                  min={7}
+                  max={1095}
+                  value={pacePlan.daysUntilExam}
+                  onChange={(e) => {
+                    const val = Math.max(7, Math.min(1095, Number(e.target.value) || 7));
+                    onUpdateTribunal({ daysUntilExam: val, examTargetDate: undefined });
+                  }}
+                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="diag-weekly-hours"
+                  className="block text-[11px] font-semibold text-ink mb-1"
+                >
+                  Horas/semana
+                </label>
+                <input
+                  id="diag-weekly-hours"
+                  type="number"
+                  min={1}
+                  max={80}
+                  value={pacePlan.weeklyStudyHours}
+                  onChange={(e) => {
+                    const val = Math.max(1, Math.min(80, Number(e.target.value) || 1));
+                    onUpdateTribunal({ weeklyStudyHours: val });
+                  }}
+                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="diag-exam-date"
+                  className="block text-[11px] font-semibold text-ink mb-1 flex items-center gap-1"
+                >
+                  <Calendar className="w-3 h-3 text-slateBlue shrink-0" />
+                  <span>Fecha objetivo</span>
+                </label>
+                <input
+                  id="diag-exam-date"
+                  type="date"
+                  value={tribunal.examTargetDate ?? ''}
+                  onChange={(e) => {
+                    const dateStr = e.target.value;
+                    if (!dateStr) {
+                      onUpdateTribunal({ examTargetDate: undefined });
+                      return;
+                    }
+                    const targetMs = new Date(`${dateStr}T00:00:00`).getTime();
+                    const today = new Date();
+                    today.setHours(0, 0, 0, 0);
+                    const diffDays = Math.max(
+                      7,
+                      Math.min(1095, Math.ceil((targetMs - today.getTime()) / 86400000))
+                    );
+                    onUpdateTribunal({
+                      examTargetDate: dateStr,
+                      daysUntilExam: Number.isFinite(diffDays) ? diffDays : pacePlan.daysUntilExam,
+                    });
+                  }}
+                  className="w-full text-[11px] font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
+                />
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-slate-200 bg-paper p-2.5 space-y-1.5 text-[11px]">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3 flex-wrap font-mono tabular-nums">
+                  <span className="inline-flex items-center gap-1 text-ink">
+                    <Clock className="w-3 h-3 text-slateBlue shrink-0" />
+                    <strong>{pacePlan.totalAvailableHours} h</strong>
+                    <span className="font-sans text-inkMuted">
+                      totales ({pacePlan.totalWeeks} sem.)
+                    </span>
+                  </span>
+                  <span className="text-slateBlue font-bold">
+                    {pacePlan.hoursPerTargetTopic} h/tema
+                    <span className="font-sans font-normal text-inkMuted">
+                      {' '}
+                      (meta {tribunal.targetTopics})
+                    </span>
+                  </span>
+                </div>
+                <span
+                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${viabilityBadgeCls}`}
+                >
+                  Viabilidad: {pacePlan.viability}
+                </span>
+              </div>
+              <p className="text-[10px] text-inkMuted leading-snug">{pacePlan.viabilityDetail}</p>
             </div>
           </div>
 
@@ -506,7 +646,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     : 'border-slate-300 hover:border-slateBlue bg-paper'
                 }`}
               >
-                <UploadCloud className="w-6 h-6 mx-auto text-slateBlue/75 mb-1" />
+                <Upload className="w-6 h-6 mx-auto text-slateBlue/75 mb-1" />
                 <p className="text-xs font-medium text-ink">
                   Arrastra tu PDF, TXT o JSON o{' '}
                   <span className="text-slateBlue underline font-semibold">explora</span>
@@ -606,6 +746,11 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-salvia bg-salviaLight px-2.5 py-0.5 rounded-full border border-salvia/30">
                     RECOMENDACIÓN ÓPTIMA
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border font-mono ${viabilityBadgeCls}`}
+                  >
+                    Viabilidad: {pacePlan.viability} · {pacePlan.hoursPerTargetTopic} h/tema
                   </span>
                   {tribunal.targetTopics !== sweetSpot.sweetTopics && (
                     <button
@@ -735,7 +880,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           <div className="flex items-center gap-2 flex-wrap">
             <Scale className="w-4 h-4 text-slateBlue shrink-0" />
             <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Legislación y Normativa ({activeSpecialtyObj.shortLabel})
+              Legislación y Normativa · Navarra
             </h3>
             <InfoButton guideKey="navarraNormativa" />
           </div>
@@ -773,7 +918,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         </div>
 
         <p className="text-[11px] text-inkMuted">
-          Toda la legislación que subas aparecerá aquí en la página de inicio y podrás activarla o desactivarla de forma independiente para{' '}
+          Toda la legislación que subas aparecerá aquí en la página de inicio y podrás activarla o desactivarla para{' '}
           <strong className="text-ink">{activeSpecialtyObj.label}</strong>.
         </p>
 
@@ -815,7 +960,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                           item.verified ? 'text-salvia' : 'text-amberAlert'
                         }`}
                       >
-                        {item.verified ? 'Activa en esta especialidad' : 'Desactivada en esta especialidad'}
+                        {item.verified ? 'Activa en el temario' : 'Desactivada'}
                       </span>
                       {item.fileSize && <span className="text-inkMuted font-mono">({item.fileSize})</span>}
                     </div>
@@ -859,11 +1004,47 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           ))}
         </div>
 
-        <div className="mt-3.5 flex justify-end">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            {onResetWorkspace &&
+              (confirmReset ? (
+                <div className="inline-flex items-center gap-2 bg-amberLight/70 border border-amberAlert/40 rounded-lg px-2.5 py-1.5 text-[11px]">
+                  <span className="font-semibold text-amber-900">
+                    ¿Restaurar todos los datos por defecto?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmReset(false);
+                      onResetWorkspace();
+                    }}
+                    className="px-2 py-0.5 rounded bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
+                  >
+                    Confirmar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmReset(false)}
+                    className="px-2 py-0.5 rounded bg-white text-ink border border-slate-300 hover:bg-slate-100 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(true)}
+                  className="text-[11px] text-inkMuted hover:text-ink font-medium inline-flex items-center gap-1.5 px-2 py-1 rounded hover:bg-paperDark transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3 shrink-0" />
+                  <span>Restaurar datos por defecto</span>
+                </button>
+              ))}
+          </div>
           <button
             type="button"
             onClick={onNextScreen}
-            className="px-4 py-2 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0"
+            className="px-4 py-2 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>Confirmar Selección y Pasar al Planificador</span>
             <ChevronRight className="w-3.5 h-3.5" />
