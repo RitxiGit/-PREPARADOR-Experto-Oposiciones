@@ -60,8 +60,8 @@ interface ScreenPlannerProps {
 
 type MacroArea = 'Geografía' | 'Historia' | 'Historia del Arte';
 
-function normalizeSearchText(value: string): string {
-  return value
+function normalizeSearchText(value?: string | null): string {
+  return String(value ?? '')
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
@@ -452,7 +452,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
           {pacePlan.tandas.map((ts, idx) => (
             <div
               key={ts.tandaNum}
@@ -974,7 +974,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
         ) : viewMode === 'list' ? (
           /* MODO LISTA COMPACTA */
           <div className="border border-slate-200 rounded-lg overflow-hidden bg-white shadow-2xs">
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto custom-scroll touch-pan-x">
               <table className="w-full text-left text-xs">
                 <thead className="bg-paper border-b border-slate-200 text-inkMuted font-semibold text-[11px]">
                   <tr>
@@ -1535,7 +1535,10 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
           </div>
         </div>
 
-        <div className="overflow-x-auto max-h-[540px] overflow-y-auto custom-scroll border border-slate-200 rounded-lg">
+        <div className="md:hidden text-[10px] font-medium text-inkMuted flex items-center justify-between px-0.5">
+          <span>← Desliza la tabla horizontalmente →</span>
+        </div>
+        <div className="overflow-x-auto max-h-[540px] overflow-y-auto custom-scroll touch-pan-x border border-slate-200 rounded-lg">
           <table className="w-full text-left text-xs">
             <thead className="sticky top-0 z-10 bg-paper border-b border-slate-200 text-inkMuted font-semibold text-[11px]">
               <tr>
@@ -1695,7 +1698,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                 { key: 't1-R3', label: '★ R3: Folio en Blanco (Hoy)' },
                 { key: 't1-R4', label: 'R4: +30 días' },
               ].map((m) => {
-                const done = Boolean(completedMilestones[m.key]);
+                const done = Boolean(completedMilestones?.[m.key]);
                 return (
                   <button
                     key={m.key}

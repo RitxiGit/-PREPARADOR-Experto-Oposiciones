@@ -11,53 +11,7 @@ export const SPECIALTIES: SpecialtyOption[] = [
   },
 ];
 
-export const INITIAL_NORMATIVA: NormativaItem[] = [
-  {
-    id: 'df-67-2022',
-    code: 'Decreto Foral 67/2022',
-    title: 'Decreto Foral 67/2022 (Currículo Secundaria)',
-    description: 'Estructura competencial, descriptores operativos y situaciones de aprendizaje en la CFN.',
-    quote:
-      'Decreto Foral 67/2022, Art. 8: Situaciones de aprendizaje vinculadas al análisis del entorno geográfico y paisajístico propio de la Comunidad Foral.',
-    verified: true,
-  },
-  {
-    id: 'of-64-2022',
-    code: 'Orden Foral 64/2022',
-    title: 'Orden Foral 64/2022 (Evaluación en Navarra)',
-    description: 'Criterios de calificación continua, medidas de refuerzo y promoción.',
-    quote:
-      'Orden Foral 64/2022, Art. 5: Evaluación continua, formativa e integradora de las competencias específicas de Geografía e Historia en Secundaria.',
-    verified: true,
-  },
-  {
-    id: 'df-72-2021',
-    code: 'Decreto Foral 72/2021',
-    title: 'Decreto Foral 72/2021 (Atención a la Diversidad)',
-    description: 'DUA, CREENA y protocolos específicos de inclusión en centros forales.',
-    quote:
-      'Decreto Foral 72/2021: Principios del Diseño Universal para el Aprendizaje (DUA) y respuesta educativa inclusiva en el aula de Geografía e Historia junto al CREENA.',
-    verified: true,
-  },
-  {
-    id: 'instrucciones-2024',
-    code: 'Instrucciones 2024-2025',
-    title: 'Instrucciones de Inicio de Curso 2024-2025',
-    description: 'Ratios, digitalización docente (Educa Navarra) y plan de contingencia.',
-    quote:
-      'Resolución de Inicio de Curso 2024-2025 del Departamento de Educación de Navarra: Competencia Digital Docente e integración de Educa Portal.',
-    verified: false,
-  },
-  {
-    id: 'lf-14-2020',
-    code: 'Ley Foral 14/2020',
-    title: 'Ley Foral 14/2020 (Cambio Climático y Transición)',
-    description: 'Marco territorial sostenible en Navarra: Bardenas Reales, Cuenca de Pamplona y Pirineos.',
-    quote:
-      'Ley Foral 14/2020: Cambio climático y transición ecológica en el marco territorial de Navarra (Bardenas Reales y Pirineos).',
-    verified: false,
-  },
-];
+export const INITIAL_NORMATIVA: NormativaItem[] = [];
 
 const TOPIC_04_INTRO = `El análisis del espacio geográfico peninsular constituye el eje vertebrador de la Geografía Física en la Educación Secundaria Obligatoria. Conforme al Decreto Foral 67/2022 por el que se establece el currículo de la ESO en Navarra, la comprensión de las grandes unidades morfoestructurales permite al alumnado interpretar el territorio como un sistema vivo donde interactúan litología, relieve y actividad antrópica.`;
 

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BookmarkPlus,
@@ -7,6 +7,7 @@ import {
   Clock,
   FileDown,
   FileText,
+  Headphones,
   ListChecks,
   Lock,
   Pause,
@@ -17,6 +18,7 @@ import {
   Sparkles,
   Star,
   Trash2,
+  Volume2,
   X,
 } from 'lucide-react';
 import type { AiCompareResult, BlankSheetSession, TopicItem } from '../types';
@@ -24,6 +26,15 @@ import { downloadBlankSheetAsDocx, downloadBlankSheetAsTxt } from '../utils/expo
 import { requestAiCompareRecall } from '../utils/pdfSummarize';
 import { countWords, evaluateRecallLocally } from '../utils/probability';
 import { RichTextEditor, SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
+import {
+  appendDictatedContentToEditorValue,
+  type SpeechRate,
+  type SpeechSegment,
+  useSpeechDictation,
+  useSpeechReader,
+} from '../utils/voiceEngine';
+import { useWakeLock } from '../utils/wakeLock';
+import { AudioPlayerBar, DictationStatusBar, MobileVoiceDock } from './VoiceControlsBar';
 
 interface ScreenBlankSheetProps {
   blankSheet: BlankSheetSession;
@@ -62,6 +73,33 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
   const [docxExporting, setDocxExporting] = useState(false);
 
+  const safeTopics = Array.isArray(topics) ? topics : [];
+  const activeTopic =
+    safeTopics.find((t) => t.id === blankSheet?.topicId) ?? safeTopics[0];
+  const safeRecallText = typeof blankSheet?.recallText === 'string' ? blankSheet.recallText : '';
+  const safeTitleText = typeof blankSheet?.titleText === 'string' ? blankSheet.titleText : '';
+  const safeRemainingSeconds = Number.isFinite(blankSheet?.remainingSeconds)
+    ? blankSheet.remainingSeconds
+    : 30 * 60;
+
+  const recallTextRef = useRef(safeRecallText);
+  recallTextRef.current = safeRecallText;
+  const activeTopicRef = useRef(activeTopic);
+  activeTopicRef.current = activeTopic;
+
+  const speechDictation = useSpeechDictation();
+  const speechReader = useSpeechReader();
+
+  useWakeLock(speechDictation.isListening || speechReader.status === 'playing');
+
+  useEffect(() => {
+    speechReader.stop();
+    if (speechDictation.isListening) {
+      void speechDictation.stopDictation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTopic?.id]);
+
   useEffect(() => {
     if (!sheetNotice) return;
     const timer = window.setTimeout(() => setSheetNotice(null), 5000);
@@ -74,26 +112,30 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     return () => window.clearTimeout(timer);
   }, [aiCompareError]);
 
-  const activeTopic =
-    topics.find((t) => t.id === blankSheet.topicId) ?? topics[0];
-
   useEffect(() => {
-    if (!blankSheet.isRunning || blankSheet.isComparing) return;
+    if (!blankSheet?.isRunning || blankSheet?.isComparing) return;
     const interval = window.setInterval(() => {
       onUpdateBlankSheet({
-        remainingSeconds: Math.max(0, blankSheet.remainingSeconds - 1),
-        isRunning: blankSheet.remainingSeconds - 1 > 0,
+        remainingSeconds: Math.max(0, safeRemainingSeconds - 1),
+        isRunning: safeRemainingSeconds - 1 > 0,
       });
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [blankSheet.isRunning, blankSheet.isComparing, blankSheet.remainingSeconds, onUpdateBlankSheet]);
+  }, [blankSheet?.isRunning, blankSheet?.isComparing, safeRemainingSeconds, onUpdateBlankSheet]);
 
-  const recallWordCount = countWords(blankSheet.recallText);
+  const recallWordCount = countWords(safeRecallText);
 
   const comparisonTarget = useMemo(() => {
-    const introPlain = stripHtmlToPlainText(activeTopic.intro).trim();
-    const bodyPlain = stripHtmlToPlainText(activeTopic.body).trim();
-    const conclusionPlain = stripHtmlToPlainText(activeTopic.conclusion).trim();
+    if (!activeTopic) {
+      return {
+        mode: 'workspace' as const,
+        masterPlainText: '',
+      };
+    }
+
+    const introPlain = stripHtmlToPlainText(activeTopic.intro ?? '').trim();
+    const bodyPlain = stripHtmlToPlainText(activeTopic.body ?? '').trim();
+    const conclusionPlain = stripHtmlToPlainText(activeTopic.conclusion ?? '').trim();
     const jsonPlain = stripHtmlToPlainText(activeTopic.jsonContent ?? '').trim();
 
     const isAutoIntro =
@@ -116,14 +158,16 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
       bodyPlain.startsWith('1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "') ||
       bodyPlain.startsWith('1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrollo sistemático');
 
-    const hasUserPersonalVersion = (activeTopic.versions ?? []).some(
-      (v) =>
-        v.label.includes('Guardado manual') ||
-        v.label.includes('Versión personal') ||
-        v.label.includes('Desarrollo IA') ||
-        v.label.includes('Resumen IA') ||
-        v.label.includes('Folio en Blanco')
-    );
+    const hasUserPersonalVersion = (activeTopic.versions ?? []).some((v) => {
+      const lbl = String(v?.label ?? '');
+      return (
+        lbl.includes('Guardado manual') ||
+        lbl.includes('Versión personal') ||
+        lbl.includes('Desarrollo IA') ||
+        lbl.includes('Resumen IA') ||
+        lbl.includes('Folio en Blanco')
+      );
+    });
 
     const hasCustomWorkspaceDraft =
       hasUserPersonalVersion ||
@@ -152,9 +196,18 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   const masterWordCount = countWords(masterPlainText);
 
   const localEvaluation = useMemo(
-    () => evaluateRecallLocally(blankSheet.recallText, masterPlainText),
-    [blankSheet.recallText, masterPlainText]
+    () => evaluateRecallLocally(safeRecallText, masterPlainText),
+    [safeRecallText, masterPlainText]
   );
+
+  if (!activeTopic) {
+    return (
+      <section className="bg-white rounded-xl border border-slate-200 p-6 text-center space-y-2">
+        <p className="text-sm font-semibold text-ink">No hay temas cargados para practicar Folio en Blanco.</p>
+        <p className="text-xs text-inkMuted">Vuelve a Diagnóstico o Planificador para cargar tu temario.</p>
+      </section>
+    );
+  }
 
   const displayedRetention = aiCompareResult
     ? aiCompareResult.retentionPercent
@@ -163,6 +216,9 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   const handleToggleCorrection = () => {
     onSaveNow();
     const nextComparing = !blankSheet.isComparing;
+    if (nextComparing && speechDictation.isListening) {
+      void speechDictation.stopDictation();
+    }
     onUpdateBlankSheet({
       isComparing: nextComparing,
       isRunning: false,
@@ -265,9 +321,81 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     setSheetNotice('Lienzo limpiado para empezar una nueva evocación.');
   };
 
+  const handleToggleBlankDictation = () => {
+    if (blankSheet.isComparing) {
+      onUpdateBlankSheet({ isComparing: false });
+    }
+    if (speechReader.status === 'playing') {
+      speechReader.pause();
+    }
+    const topicNow = activeTopicRef.current ?? activeTopic;
+    speechDictation.startDictation({
+      targetId: 'blank-sheet',
+      targetLabel: 'Folio en Blanco',
+      mode: speechDictation.dictationMode,
+      topicContext: {
+        topicNumber: topicNow.number,
+        topicTitle: topicNow.title,
+        block: topicNow.block,
+      },
+      onAppendText: (text, isHtml) => {
+        const nextVal = appendDictatedContentToEditorValue(
+          recallTextRef.current,
+          text,
+          isHtml
+        );
+        onUpdateBlankSheet({ recallText: nextVal });
+        onSaveNow();
+      },
+    });
+  };
+
+  const handleListenBlankSheet = () => {
+    if (speechReader.status === 'playing' || speechReader.status === 'paused') {
+      speechReader.togglePlayPause();
+      return;
+    }
+    const segs: SpeechSegment[] = [];
+    const cleanTitle = safeTitleText.trim() || `Tema ${activeTopic.number}. ${activeTopic.title}`;
+    segs.push({
+      id: 'title',
+      label: `Folio en Blanco · ${cleanTitle}`,
+      text: cleanTitle,
+    });
+
+    const recallPlain = stripHtmlToPlainText(safeRecallText).trim();
+    if (recallPlain) {
+      segs.push({
+        id: 'recall',
+        label: 'Tu redacción en Folio en Blanco',
+        text: recallPlain,
+      });
+    }
+
+    if (blankSheet.isComparing && masterPlainText.trim()) {
+      segs.push({
+        id: 'master',
+        label: 'Tema maestro de referencia',
+        text: `Tema maestro de referencia. ${masterPlainText.trim()}`,
+      });
+    }
+
+    if (segs.length === 1 && !recallPlain) {
+      setSheetNotice('Escribe o dicta texto en el folio para escucharlo en voz alta.');
+    }
+
+    speechReader.playSegments(segs);
+  };
+
+  const cycleSpeechRate = () => {
+    const rates: SpeechRate[] = [1, 1.25, 1.5, 1.75];
+    const idx = rates.indexOf(speechReader.rate);
+    speechReader.setRate(rates[(idx + 1) % rates.length]);
+  };
+
   return (
     <>
-      <section className="no-print space-y-4">
+      <section className="no-print space-y-4 pb-24 md:pb-0">
         {/* Barra Superior de Concentración y Acciones */}
         <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
@@ -292,7 +420,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 aria-label="Seleccionar tema para el reto"
                 className="text-xs font-medium text-ink bg-paper border border-slate-200 rounded-md px-2.5 py-1.5 max-w-full sm:max-w-xl truncate focus:outline-none focus:border-slateBlue cursor-pointer"
               >
-                {topics.map((t) => (
+                {safeTopics.map((t) => (
                   <option key={t.id} value={t.id}>
                     Tema {t.number}: {t.title}
                   </option>
@@ -342,8 +470,37 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
 
               <button
                 type="button"
+                onClick={handleListenBlankSheet}
+                className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
+                  speechReader.status === 'playing'
+                    ? 'bg-salvia text-white border-salvia shadow-xs'
+                    : speechReader.status === 'paused'
+                      ? 'bg-amberLight text-amber-900 border-amberAlert/40'
+                      : 'bg-slateBlueLight text-slateBlue border-slateBlue/30 hover:bg-blue-100'
+                }`}
+              >
+                {speechReader.status === 'playing' ? (
+                  <>
+                    <Volume2 className="w-3.5 h-3.5 animate-pulse shrink-0" />
+                    <span>Pausar audio</span>
+                  </>
+                ) : speechReader.status === 'paused' ? (
+                  <>
+                    <Play className="w-3.5 h-3.5 shrink-0" />
+                    <span>Reanudar audio</span>
+                  </>
+                ) : (
+                  <>
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                    <span>Leer en voz alta</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleToggleCorrection}
-                className="px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap"
+                className="min-h-[40px] md:min-h-0 px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
               >
                 {blankSheet.isComparing ? 'Seguir Editando' : 'Finalizar y Comparar'}
               </button>
@@ -358,7 +515,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <button
                     type="button"
                     onClick={handleInsertExamTemplate}
-                    className="px-2.5 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                    className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <ListChecks className="w-3.5 h-3.5 text-slateBlue shrink-0" />
                     <span>Insertar plantilla de examen</span>
@@ -366,7 +523,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <button
                     type="button"
                     onClick={handleClearSheet}
-                    className="px-2.5 py-1.5 rounded-lg bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap"
+                    className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5 shrink-0" />
                     <span>Limpiar folio</span>
@@ -379,7 +536,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>Guardar borrador</span>
@@ -388,7 +545,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleSaveIntoTopic}
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
                 <span>Guardar en Tema</span>
@@ -398,7 +555,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 type="button"
                 disabled={docxExporting}
                 onClick={() => void handleDownloadDocx()}
-                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60"
+                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span>{docxExporting ? 'Generando...' : 'Word (.docx)'}</span>
@@ -407,7 +564,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadTxt}
-                className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <FileDown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
                 <span>Texto (.txt)</span>
@@ -416,7 +573,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handlePrint}
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs"
+                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
                 <Printer className="w-3.5 h-3.5 shrink-0" />
                 <span>Imprimir / PDF</span>
@@ -424,6 +581,30 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
             </div>
           </div>
         </div>
+
+        <AudioPlayerBar
+          status={speechReader.status}
+          rate={speechReader.rate}
+          currentSegmentLabel={speechReader.currentSegmentLabel}
+          progressPercent={speechReader.progressPercent}
+          onTogglePlayPause={speechReader.togglePlayPause}
+          onStop={speechReader.stop}
+          onChangeRate={speechReader.setRate}
+        />
+
+        <DictationStatusBar
+          isListening={speechDictation.isListening}
+          isPolishingAi={speechDictation.isPolishingAi}
+          activeTargetLabel={speechDictation.activeTargetLabel}
+          dictationMode={speechDictation.dictationMode}
+          liveTranscript={speechDictation.liveTranscript}
+          dictationError={speechDictation.dictationError}
+          hasRawFallback={Boolean(speechDictation.pendingRawFallback)}
+          onChangeMode={speechDictation.setDictationMode}
+          onStop={() => void speechDictation.stopDictation()}
+          onInsertRawFallback={speechDictation.insertRawFallback}
+          onDismissError={speechDictation.dismissError}
+        />
 
         {sheetNotice && (
           <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
@@ -460,20 +641,39 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
             <div className="bg-white rounded-2xl border border-slate-300 shadow-sm p-4 md:p-6 space-y-3">
               <input
                 type="text"
-                value={blankSheet.titleText}
+                value={safeTitleText}
                 onChange={(e) => onUpdateBlankSheet({ titleText: e.target.value })}
                 aria-label="Título del tema evocado"
                 className="w-full text-lg font-bold text-ink border-b border-slate-200 focus:border-slateBlue focus:outline-none pb-2 font-serif"
               />
               <RichTextEditor
                 id={`blank-sheet-editor-${blankSheet.topicId}`}
-                value={blankSheet.recallText}
+                value={safeRecallText}
                 onChange={(nextVal) => onUpdateBlankSheet({ recallText: nextVal })}
                 onSave={handleSaveDraft}
-                minHeightClass="min-h-[440px]"
+                minHeightClass="min-h-[340px] sm:min-h-[440px]"
                 accentColor="blue"
                 baseFontSize={blankSheet.editorFontSize ?? '14px'}
                 onBaseFontSizeChange={(size) => onUpdateBlankSheet({ editorFontSize: size })}
+                voice={{
+                  isListeningHere:
+                    speechDictation.isListening &&
+                    speechDictation.activeTargetId === 'blank-sheet',
+                  isPolishingHere:
+                    speechDictation.isPolishingAi &&
+                    speechDictation.activeTargetId === 'blank-sheet',
+                  isReadingHere:
+                    speechReader.status === 'playing' &&
+                    (speechReader.currentSegmentId === 'recall' ||
+                      speechReader.currentSegmentId === 'title'),
+                  dictationMode: speechDictation.dictationMode,
+                  liveTranscript: speechDictation.liveTranscript,
+                  onChangeDictationMode: speechDictation.setDictationMode,
+                  onToggleDictation: handleToggleBlankDictation,
+                  onReadBoxAloud: handleListenBlankSheet,
+                  speechSupported: speechDictation.isSupported,
+                  ttsSupported: speechReader.isSupported,
+                }}
                 placeholder={`Escribe aquí tu esquema o redacción directa desde la memoria sin consultar nada:\n1. ¿Cuál era la introducción fija?\n2. Epígrafes principales...\n3. Elementos forales de Navarra...\n4. Conclusión y aplicación en el aula...`}
               />
             </div>
@@ -657,6 +857,24 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
           </div>
         )}
       </section>
+
+      <MobileVoiceDock
+        isListening={speechDictation.isListening}
+        isPolishingAi={speechDictation.isPolishingAi}
+        activeMicLabel="Folio en Blanco"
+        dictationMode={speechDictation.dictationMode}
+        audioStatus={speechReader.status}
+        audioRate={speechReader.rate}
+        onToggleMic={handleToggleBlankDictation}
+        onToggleDictationMode={() =>
+          speechDictation.setDictationMode(
+            speechDictation.dictationMode === 'ai' ? 'direct' : 'ai'
+          )
+        }
+        onToggleAudio={handleListenBlankSheet}
+        onStopAudio={speechReader.stop}
+        onCycleRate={cycleSpeechRate}
+      />
 
       {/* Versión optimizada para impresión en papel o guardar como PDF */}
       <div className="hidden print-only-sheet font-serif text-sm leading-relaxed text-slate-900 space-y-4">

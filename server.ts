@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import { GoogleGenAI, ThinkingLevel, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -49,35 +49,80 @@ function parseCleanGeminiJson<T>(rawText: string | undefined): T {
 }
 
 function isRetryableGeminiError(err: unknown): boolean {
+  if (err && typeof err === 'object') {
+    const rec = err as { status?: unknown; code?: unknown; statusCode?: unknown };
+    if (
+      rec.status === 503 ||
+      rec.status === 429 ||
+      rec.code === 503 ||
+      rec.code === 429 ||
+      rec.statusCode === 503 ||
+      rec.statusCode === 429
+    ) {
+      return true;
+    }
+  }
   const msg = err instanceof Error ? err.message : String(err);
-  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|high demand/i.test(msg);
+  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|high demand|too many requests|service unavailable/i.test(
+    msg
+  );
+}
+
+interface RetryOptions {
+  retryDelaysMs?: number[];
+  fallbackModel?: string;
+}
+
+function sanitizeConfigForModel(
+  config: GenerateContentParameters['config'],
+  model: string
+): GenerateContentParameters['config'] {
+  if (!config) return config;
+  const isGemini3Or4 = /^gemini-[34]/.test(model);
+  if (isGemini3Or4) return config;
+  const rest = { ...config };
+  delete rest.thinkingConfig;
+  return rest;
 }
 
 async function generateContentWithRetry(
   ai: GoogleGenAI,
-  params: Omit<GenerateContentParameters, 'model'> & { model?: string }
+  params: Omit<GenerateContentParameters, 'model'> & { model?: string },
+  options?: RetryOptions
 ): Promise<GenerateContentResponse> {
   const primaryModel = params.model ?? 'gemini-4-hydrogen';
-  const fallbackModel = 'gemini-3.1-flash-lite';
-  const modelsToTry =
-    primaryModel === fallbackModel
-      ? [primaryModel, primaryModel]
-      : [primaryModel, primaryModel, fallbackModel];
+  const fallbackModel = options?.fallbackModel ?? 'gemini-3.1-flash-lite';
+  const retryDelaysMs = options?.retryDelaysMs ?? [600, 1200];
+
+  const attemptPlan: Array<{ model: string; delayAfterFailMs: number }> = [];
+  for (const delay of retryDelaysMs) {
+    attemptPlan.push({ model: primaryModel, delayAfterFailMs: delay });
+  }
+  if (fallbackModel && fallbackModel !== primaryModel) {
+    attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 2000 });
+    attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 0 });
+  } else {
+    attemptPlan.push({ model: primaryModel, delayAfterFailMs: 0 });
+  }
 
   let lastError: unknown;
-  for (let attempt = 0; attempt < modelsToTry.length; attempt += 1) {
-    const model = modelsToTry[attempt];
+  for (let i = 0; i < attemptPlan.length; i += 1) {
+    const { model, delayAfterFailMs } = attemptPlan[i];
     try {
       return await ai.models.generateContent({
         ...params,
         model,
+        config: sanitizeConfigForModel(params.config, model),
       });
     } catch (err: unknown) {
       lastError = err;
-      if (!isRetryableGeminiError(err) || attempt === modelsToTry.length - 1) {
+      const isLast = i === attemptPlan.length - 1;
+      if (!isRetryableGeminiError(err) || isLast) {
         throw err;
       }
-      await new Promise((resolve) => setTimeout(resolve, 600 * (attempt + 1)));
+      if (delayAfterFailMs > 0) {
+        await new Promise((resolve) => setTimeout(resolve, delayAfterFailMs));
+      }
     }
   }
   throw lastError;
@@ -271,14 +316,108 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
     }
   });
 
+  function convertMarkdownToBasicHtml(text: string): string {
+    return text
+      .replace(/^#{1,4}\s+(.+)$/gm, '<h3>$1</h3>')
+      .replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
+  }
+
+  function normalizeFullRichHtml(raw: unknown): string {
+    let text = String(raw ?? '').trim();
+    if (!text) return '';
+
+    text = convertMarkdownToBasicHtml(text);
+
+    if (/<(p|h1|h2|h3|ul|ol|li|div)\b/i.test(text)) {
+      return text;
+    }
+
+    const lines = text.split(/\r?\n/);
+    const outParts: string[] = [];
+    let bulletBuf: string[] = [];
+
+    const flushBullets = () => {
+      if (bulletBuf.length > 0) {
+        outParts.push(`<ul>${bulletBuf.map((b) => `<li>${b}</li>`).join('')}</ul>`);
+        bulletBuf = [];
+      }
+    };
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        flushBullets();
+        continue;
+      }
+      const bulletMatch = line.match(/^(?:[*•\-–—]|\d+[.)])\s+(.+)$/);
+      if (bulletMatch) {
+        bulletBuf.push(bulletMatch[1].trim());
+      } else if (/^<h[1-6]\b/i.test(line)) {
+        flushBullets();
+        outParts.push(line);
+      } else {
+        flushBullets();
+        outParts.push(`<p>${line}</p>`);
+      }
+    }
+    flushBullets();
+
+    return outParts.join('');
+  }
+
+  function normalizeBoxBulletsToHtml(raw: unknown): string {
+    let text = String(raw ?? '').trim();
+    if (!text) return '';
+
+    text = convertMarkdownToBasicHtml(text);
+
+    if (/<(ul|ol|li)\b/i.test(text)) {
+      return text;
+    }
+
+    const lines = text
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    const outParts: string[] = [];
+    let bulletBuf: string[] = [];
+
+    const flushBullets = () => {
+      if (bulletBuf.length > 0) {
+        outParts.push(`<ul>${bulletBuf.map((b) => `<li>${b}</li>`).join('')}</ul>`);
+        bulletBuf = [];
+      }
+    };
+
+    for (const line of lines) {
+      const bulletMatch = line.match(/^(?:[*•\-–—]|\d+[.)])\s+(.+)$/);
+      if (bulletMatch) {
+        bulletBuf.push(bulletMatch[1].trim());
+      } else if (/^<h[1-6]\b/i.test(line)) {
+        flushBullets();
+        outParts.push(line);
+      } else if (/^<p\b/i.test(line)) {
+        flushBullets();
+        outParts.push(line);
+      } else {
+        bulletBuf.push(line);
+      }
+    }
+    flushBullets();
+
+    return outParts.join('');
+  }
+
   app.post('/api/gemini/summarize-topic-pdf', async (req, res) => {
     try {
-      const { fileName, pdfBase64, plainText, specialty, normativaList, fallbackNumber, existingBlocks } = req.body ?? {};
+      const { fileName, pdfBase64, plainText, specialty, normativaList, fallbackNumber, existingBlocks, mode } = req.body ?? {};
       if (!pdfBase64 && !plainText) {
-        res.status(400).json({ error: 'Falta el contenido del PDF o documento para resumir.' });
+        res.status(400).json({ error: 'Falta el contenido del PDF o documento para procesar.' });
         return;
       }
 
+      const isFullMode = mode === 'full';
       const ai = getAiClient();
       const normativaStr =
         Array.isArray(normativaList) && normativaList.length > 0
@@ -287,19 +426,61 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
       const blocksStr =
         Array.isArray(existingBlocks) && existingBlocks.length > 0
           ? existingBlocks.join(', ')
-          : 'Geografía Física, Geografía Humana, Historia Antigua, Historia Medieval, Historia Moderna, Historia Contemporánea, Historia del Arte, Didáctica Foral';
+          : 'Geografía, Historia, Historia del Arte, Mundo Actual y Sociedad';
 
-      const instruction = `Actúa como preparador experto de oposiciones de "${specialty ?? 'Geografía e Historia (Secundaria)'}" en la Comunidad Foral de Navarra.
-Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y elabora un tema completo resumido, riguroso y listo para imprimir/estudiar (en torno a 700-750 palabras en total entre introducción, desarrollo y conclusión) alineado con la normativa de Navarra vigente: ${normativaStr}.
+      const instruction = isFullMode
+        ? `Actúa como especialista en estructuración documental de temarios oficiales para las oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
+Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y VUELCA SU CONTENIDO ÍNTEGRO Y COMPLETO en las cajas de estudio siguiendo estas REGLAS ESTRICTAS:
 
-Distribuye el contenido exactamente en las 4 cajas de trabajo:
-1. intro (Caja 1): Marco curricular y contextualización normativa en Navarra (~100 palabras), redactada de forma que pueda servir como base común reutilizable para los temas de su mismo bloque temático.
-2. body (Caja 2): Desarrollo científico estructurado en epígrafes numerados claros y concisos (~480 palabras).
-3. conclusion (Caja 3): Conclusión y trasposición didáctica en el aula navarra con Situación de Aprendizaje y atención a la diversidad DUA (~110 palabras), reutilizable dentro del mismo bloque para optimizar el estudio.
-4. mnemonics (Caja 4): 2 reglas mnemotécnicas o acrónimos clave para memorizar el esquema en examen.
+1. PROHIBIDO RESUMIR O RECORTAR CONTENIDO:
+- Debes conservar EL 100% DEL CONTENIDO ÍNTEGRO del documento: todos los epígrafes, subapartados, párrafos completos, definiciones, clasificaciones, autores, fechas, cifras, ejemplos, apartados didácticos y bibliografía tal como aparecen en el PDF.
+- NO sintetices, NO abrevies ni elimines explicaciones; el objetivo es tener el texto completo del PDF dentro del editor para que el opositor pueda trabajarlo o resumirlo después.
+- Limpia únicamente saltos de línea cortados, numeración de página suelta o encabezados/pies repetitivos de maquetación.
 
-Para facilitar la agrupación por bloques del temario, asigna el campo "block" usando preferentemente uno de estos bloques existentes cuando encaje (${blocksStr}) o un nombre de bloque normativo breve y uniforme para toda la especialidad.
-Extrae también el número del tema si aparece en el documento o nombre de archivo (si no, usa "${fallbackNumber ?? '01'}"), un título oficial limpio, el código normativo principal aplicable, la aplicación práctica en el aula navarra y un consejo breve para el tribunal.`;
+2. DISTRIBUCIÓN DEL CONTENIDO ÍNTEGRO EN LAS CAJAS:
+- intro (Caja 1 · Fundamentos, introducción y marco inicial): Vuelca íntegros los apartados iniciales del documento (introducción, definiciones base, antecedentes, evolución histórica o marco teórico tal como aparecen en el PDF).
+- body (Caja 2 · Desarrollo completo): Vuelca íntegros TODOS los epígrafes centrales, subapartados, tipologías, procesos, modelos y análisis del documento sin omitir ni resumir ningún párrafo.
+- conclusion (Caja 3 · Cierre, impacto, didáctica y bibliografía): Vuelca íntegros los apartados finales del documento (consecuencias, situación actual, problemáticas, políticas de gestión, conclusión, aplicación didáctica/TIC y bibliografía si constan en el PDF).
+- mnemonics (Caja 4 · Esquema mnemotécnico de apoyo): 2 o 3 acrónimos o reglas breves construidas fielmente a partir de los epígrafes y datos del documento.
+
+3. FORMATO HTML LIMPIO:
+- Redacta intro, body y conclusion en HTML limpio compatible con editor enriquecido usando <h3> para epígrafes/subapartados, <p> para párrafos completos, <ul>/<li> para enumeraciones del documento y <strong> para títulos o términos destacados.
+- NO uses Markdown (** ni ## ni *), usa únicamente etiquetas HTML limpias.
+
+4. FIDELIDAD ABSOLUTA Y METADATOS:
+- Utiliza exclusivamente la información presente en el documento adjunto, sin inventar texto externo.
+- topicNumber: número del tema en 2 dígitos extraído del documento o nombre de archivo (si no aparece, usa "${fallbackNumber ?? '01'}").
+- topicTitle: título oficial limpio del tema según el documento.
+- block: asigna uno de estos bloques cuando encaje (${blocksStr}) o el bloque temático correspondiente.
+- normativaCode: referencia curricular/normativa citada en el documento (o en su defecto "${normativaStr.split(',')[0]?.trim() || 'DF 67/2022'}").
+- aulaApplication: aplicación didáctica o recurso de aula mencionado en el documento (si aparece en el texto).
+- tribunalTip: consejo práctico de 1 frase basado en los datos clave del documento.`
+        : `Actúa como especialista en didáctica y síntesis de contenidos para las oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
+Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y transforma todo su contenido en las cajas de estudio respetando estas REGLAS ESTRICTAS:
+
+1. DISTRIBUCIÓN TEMÁTICA EN LAS 3 CAJAS PRINCIPALES + CAJA 4:
+- intro (Caja 1 · Fundamentos, origen y evolución): Conceptos iniciales, definiciones base, antecedentes, evolución histórica o marco teórico del tema presentes en el documento.
+- body (Caja 2 · Desarrollo central, tipologías y procesos): Núcleo principal del tema, clasificaciones, factores, dinámicas, estructuras, análisis regional o modelos explicativos presentes en el documento.
+- conclusion (Caja 3 · Impacto, aplicaciones, problemática o didáctica): Consecuencias, situación actual, interacción humana o socioeconómica, problemáticas vigentes, políticas de gestión o recursos didácticos/TIC/curriculares que figuren en el documento.
+- mnemonics (Caja 4 · Reglas mnemotécnicas): 2 o 3 acrónimos o reglas mnemotécnicas breves construidas exclusivamente a partir de los datos, cifras o secuencias del documento.
+
+2. FORMATO DE VIÑETAS Y REDACCIÓN:
+- Redacta intro, body y conclusion exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas:
+  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación breve, directa y sintética.</li></ul>
+- Si conviene separar subtemas dentro de una caja, puedes usar subtítulos <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
+- NO devuelvas Markdown (** ni *), usa siempre etiquetas HTML (<ul>, <li>, <strong>, <h3>).
+
+3. FIDELIDAD ABSOLUTA AL PDF Y CONCRECIÓN DE OPOSICIÓN:
+- Utiliza únicamente los datos, autores, teorías, fechas, cifras y ejemplos que aparecen en el documento adjunto. NO inventes ni añadas información externa que no esté en el PDF.
+- Mantén un nivel de concreción alto, eliminando paja literaria y conservando todos los datos relevantes para un examen de oposición.
+
+4. METADATOS DEL TEMA:
+- topicNumber: número del tema en 2 dígitos extraído del documento o nombre de archivo (si no aparece, usa "${fallbackNumber ?? '01'}").
+- topicTitle: título oficial limpio del tema según el documento.
+- block: asigna uno de estos bloques cuando encaje (${blocksStr}) o el bloque temático correspondiente.
+- normativaCode: referencia curricular/normativa citada en el documento (o en su defecto "${normativaStr.split(',')[0]?.trim() || 'DF 67/2022'}").
+- aulaApplication: aplicación didáctica o recurso de aula mencionado en el documento (si aparece en el texto).
+- tribunalTip: consejo práctico de 1 frase basado en los datos clave del documento.`;
 
       const parts: Array<
         { inlineData: { mimeType: string; data: string } } | { text: string }
@@ -315,62 +496,285 @@ Extrae también el número del tema si aparece en el documento o nombre de archi
       }
       if (plainText) {
         parts.push({
-          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, 80000)}`,
+          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, isFullMode ? 180000 : 80000)}`,
         });
       }
       parts.push({ text: instruction });
 
-      const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
-        contents: { parts },
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              topicNumber: { type: Type.STRING, description: 'Número del tema de 2 dígitos, ej. 04' },
-              topicTitle: { type: Type.STRING, description: 'Título oficial limpio del tema' },
-              block: { type: Type.STRING, description: 'Bloque temático al que pertenece' },
-              normativaCode: { type: Type.STRING, description: 'Referencia principal foral, ej. DF 67/2022 · Saberes' },
-              aulaApplication: { type: Type.STRING, description: 'Propuesta práctica breve en el aula de Navarra' },
-              tribunalTip: { type: Type.STRING, description: 'Consejo práctico de 1 frase para destacar ante el tribunal' },
-              intro: { type: Type.STRING, description: 'Caja 1: Introducción fija y marco normativo en Navarra' },
-              body: { type: Type.STRING, description: 'Caja 2: Desarrollo científico por epígrafes' },
-              conclusion: { type: Type.STRING, description: 'Caja 3: Conclusión y trasposición didáctica en Navarra' },
-              mnemonics: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    detail: { type: Type.STRING },
+      const response = await generateContentWithRetry(
+        ai,
+        {
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            ...(isFullMode ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                topicNumber: { type: Type.STRING, description: 'Número del tema de 2 dígitos, ej. 06' },
+                topicTitle: { type: Type.STRING, description: 'Título oficial limpio del tema según el PDF' },
+                block: { type: Type.STRING, description: 'Bloque temático al que pertenece' },
+                normativaCode: { type: Type.STRING, description: 'Referencia normativa principal del documento' },
+                aulaApplication: { type: Type.STRING, description: 'Propuesta o recurso didáctico extraído del documento' },
+                tribunalTip: { type: Type.STRING, description: 'Consejo breve de 1 frase para destacar en el examen' },
+                intro: {
+                  type: Type.STRING,
+                  description: isFullMode
+                    ? 'Caja 1 con el contenido íntegro inicial del documento en HTML limpio (<h3>, <p>, <ul>, <li>, <strong>).'
+                    : 'Caja 1 (Fundamentos, origen y evolución) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+                },
+                body: {
+                  type: Type.STRING,
+                  description: isFullMode
+                    ? 'Caja 2 con todo el desarrollo central íntegro del documento en HTML limpio (<h3>, <p>, <ul>, <li>, <strong>) sin resumir.'
+                    : 'Caja 2 (Desarrollo central, tipologías y procesos) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+                },
+                conclusion: {
+                  type: Type.STRING,
+                  description: isFullMode
+                    ? 'Caja 3 con el contenido íntegro de cierre, didáctica y bibliografía del documento en HTML limpio.'
+                    : 'Caja 3 (Impacto, aplicaciones, problemática o didáctica) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+                },
+                mnemonics: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      detail: { type: Type.STRING },
+                    },
+                    required: ['title', 'detail'],
                   },
-                  required: ['title', 'detail'],
                 },
               },
+              required: [
+                'topicNumber',
+                'topicTitle',
+                'block',
+                'normativaCode',
+                'aulaApplication',
+                'tribunalTip',
+                'intro',
+                'body',
+                'conclusion',
+                'mnemonics',
+              ],
             },
-            required: [
-              'topicNumber',
-              'topicTitle',
-              'block',
-              'normativaCode',
-              'aulaApplication',
-              'tribunalTip',
-              'intro',
-              'body',
-              'conclusion',
-              'mnemonics',
-            ],
           },
         },
-      });
+        {
+          retryDelaysMs: [2000, 4000, 8000],
+          fallbackModel: 'gemini-2.5-flash',
+        }
+      );
 
       const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
-      res.json(parsed);
+      const normalizer = isFullMode ? normalizeFullRichHtml : normalizeBoxBulletsToHtml;
+      res.json({
+        ...parsed,
+        intro: normalizer(parsed.intro),
+        body: normalizer(parsed.body),
+        conclusion: normalizer(parsed.conclusion),
+      });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error al resumir el PDF con Gemini.';
+      const message = error instanceof Error ? error.message : 'Error al procesar el PDF con Gemini.';
       console.error('Error in /api/gemini/summarize-topic-pdf:', message);
-      res.status(500).json({ error: message });
+      const status = isRetryableGeminiError(error) ? 503 : 500;
+      res.status(status).json({ error: message, retryExhausted: true });
+    }
+  });
+
+  app.post('/api/gemini/extract-pdf-box', async (req, res) => {
+    try {
+      const {
+        box,
+        fileName,
+        pdfBase64,
+        plainText,
+        specialty,
+        normativaList,
+        fallbackNumber,
+        existingBlocks,
+      } = req.body ?? {};
+
+      if (!pdfBase64 && !plainText) {
+        res.status(400).json({ error: 'Falta el contenido del PDF o documento para procesar.' });
+        return;
+      }
+
+      if (box !== 'intro' && box !== 'body' && box !== 'conclusion' && box !== 'mnemonics') {
+        res.status(400).json({ error: 'Caja destino no válida.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const normativaStr =
+        Array.isArray(normativaList) && normativaList.length > 0
+          ? normativaList.join(', ')
+          : 'Decreto Foral 67/2022, Orden Foral 64/2022, Decreto Foral 72/2021';
+      const blocksStr =
+        Array.isArray(existingBlocks) && existingBlocks.length > 0
+          ? existingBlocks.join(', ')
+          : 'Geografía, Historia, Historia del Arte, Mundo Actual y Sociedad';
+
+      const parts: Array<
+        { inlineData: { mimeType: string; data: string } } | { text: string }
+      > = [];
+
+      if (pdfBase64) {
+        parts.push({
+          inlineData: {
+            mimeType: 'application/pdf',
+            data: String(pdfBase64),
+          },
+        });
+      }
+      if (plainText) {
+        parts.push({
+          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, 180000)}`,
+        });
+      }
+
+      if (box === 'mnemonics') {
+        const prompt = `Actúa como especialista en didáctica de oposiciones para "${specialty ?? 'Geografía e Historia (AGEH)'}".
+Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y genera exclusivamente los recursos mnemotécnicos y metadatos de apoyo:
+- mnemonics (Caja 4): 2 o 3 acrónimos o reglas mnemotécnicas breves construidas fielmente a partir de los epígrafes, autores, fechas o datos reales del documento.
+- aulaApplication: 1 frase de propuesta didáctica o recurso de aula basado en el contenido del documento y adaptado al currículo.
+- tribunalTip: 1 frase con consejo práctico para destacar ante el tribunal usando los datos clave del documento.
+- normativaCode: referencia normativa citada en el documento o "${normativaStr.split(',')[0]?.trim() || 'DF 67/2022'}".`;
+
+        parts.push({ text: prompt });
+
+        const response = await generateContentWithRetry(
+          ai,
+          {
+            model: 'gemini-4-hydrogen',
+            contents: { parts },
+            config: {
+              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  normativaCode: { type: Type.STRING },
+                  aulaApplication: { type: Type.STRING },
+                  tribunalTip: { type: Type.STRING },
+                  mnemonics: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        detail: { type: Type.STRING },
+                      },
+                      required: ['title', 'detail'],
+                    },
+                  },
+                },
+                required: ['normativaCode', 'aulaApplication', 'tribunalTip', 'mnemonics'],
+              },
+            },
+          },
+          {
+            retryDelaysMs: [2000, 4000, 8000],
+            fallbackModel: 'gemini-2.5-flash',
+          }
+        );
+
+        const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
+        res.json({
+          box: 'mnemonics',
+          normativaCode: String(parsed.normativaCode ?? ''),
+          aulaApplication: String(parsed.aulaApplication ?? ''),
+          tribunalTip: String(parsed.tribunalTip ?? ''),
+          mnemonics: Array.isArray(parsed.mnemonics) ? parsed.mnemonics : [],
+        });
+        return;
+      }
+
+      let boxInstruction = '';
+      if (box === 'intro') {
+        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI MODIFICAR NADA, correspondiente únicamente al apartado de INTRODUCCIÓN del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el inicio de la introducción hasta justo antes del epígrafe "1." (o si no existe numeración "1.", los apartados introductorios iniciales antes del núcleo central).
+REGLAS ESTRICTAS:
+- Copia el texto íntegramente, respetando el esquema inicial y todos sus párrafos completos.
+- Elimina únicamente cabeceras repetidas de página (nombres de academia, webs, título repetido en el encabezado) y pies de página (copyright, ISBN, números de página).
+- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para títulos, <p> para párrafos, <ul>/<li> para el esquema o listas, <strong> para destacados). No uses Markdown (** ni #).
+- Devuelve también topicNumber (2 dígitos, respaldo "${fallbackNumber ?? '01'}"), topicTitle limpio, block (ej. ${blocksStr}) y normativaCode si figura.`;
+      } else if (box === 'body') {
+        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI OMITIR NADA, correspondiente únicamente a todo el DESARROLLO del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el epígrafe "1." hasta el final del último epígrafe numerado, justo antes del apartado "CONCLUSIÓN" (o apartado de cierre/bibliografía si no hubiera título Conclusión).
+REGLAS ESTRICTAS:
+- Copia absolutamente todo el contenido íntegro: títulos de epígrafes, subepígrafes, viñetas y párrafos completos tal como aparecen en el PDF.
+- Si un párrafo queda cortado por un salto de página, únelo para mantener su continuidad natural.
+- Elimina únicamente cabeceras repetidas de página (nombres de academia, webs, título repetido arriba) y pies de página (copyright, ISBN, números de página).
+- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para epígrafes y subepígrafes, <p> para párrafos, <ul>/<li> para listas, <strong> para destacados). No uses Markdown (** ni #).`;
+      } else {
+        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI MODIFICAR NADA, correspondiente únicamente al apartado de CONCLUSIÓN y BIBLIOGRAFÍA / WEBGRAFÍA (si aparece a continuación) del documento adjunto ("${fileName ?? 'Tema.pdf'}").
+REGLAS ESTRICTAS:
+- Copia el texto íntegramente tal como figura al final del tema, deteniéndote antes de los mapas conceptuales o esquemas visuales finales si los hubiera.
+- Si un párrafo queda cortado por un salto de página, únelo para mantener su continuidad natural.
+- Elimina únicamente cabeceras repetidas de página y pies de página (copyright, ISBN, números de página).
+- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para CONCLUSIÓN y BIBLIOGRAFÍA Y WEBGRAFÍA, <p> para párrafos, <ul>/<li> para entradas bibliográficas o viñetas). No uses Markdown (** ni #).`;
+      }
+
+      parts.push({ text: boxInstruction });
+
+      const schemaProps: Record<string, { type: Type; description: string }> = {
+        content: {
+          type: Type.STRING,
+          description: 'Texto literal íntegro en HTML limpio para esta caja.',
+        },
+      };
+      const requiredFields = ['content'];
+
+      if (box === 'intro') {
+        schemaProps.topicNumber = { type: Type.STRING, description: 'Número del tema de 2 dígitos.' };
+        schemaProps.topicTitle = { type: Type.STRING, description: 'Título oficial limpio del tema.' };
+        schemaProps.block = { type: Type.STRING, description: 'Bloque temático.' };
+        schemaProps.normativaCode = { type: Type.STRING, description: 'Normativa citada si aparece.' };
+        requiredFields.push('topicNumber', 'topicTitle', 'block', 'normativaCode');
+      }
+
+      const response = await generateContentWithRetry(
+        ai,
+        {
+          model: 'gemini-4-hydrogen',
+          contents: { parts },
+          config: {
+            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: schemaProps,
+              required: requiredFields,
+            },
+          },
+        },
+        {
+          retryDelaysMs: [2000, 4000, 8000],
+          fallbackModel: 'gemini-2.5-flash',
+        }
+      );
+
+      const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
+      res.json({
+        box,
+        content: normalizeFullRichHtml(parsed.content),
+        ...(box === 'intro'
+          ? {
+              topicNumber: String(parsed.topicNumber ?? fallbackNumber ?? ''),
+              topicTitle: String(parsed.topicTitle ?? ''),
+              block: String(parsed.block ?? ''),
+              normativaCode: String(parsed.normativaCode ?? ''),
+            }
+          : {}),
+      });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error ? error.message : 'Error al extraer la caja del PDF con Gemini.';
+      console.error('Error in /api/gemini/extract-pdf-box:', message);
+      const status = isRetryableGeminiError(error) ? 503 : 500;
+      res.status(status).json({ error: message, retryExhausted: true });
     }
   });
 
@@ -573,8 +977,8 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
         ? mnemonics.map((m: { title?: string; detail?: string }) => `- ${m.title ?? ''}: ${m.detail ?? ''}`).join('\n')
         : '(sin mnemotecnias previas)';
 
-      const prompt = `Actúa como preparador especialista en las oposiciones de Geografía e Historia (Educación Secundaria · Comunidad Foral de Navarra).
-Lee el contenido completo actual de las Cajas 1 a 4 junto con la Normativa Foral vinculada y genera una VERSIÓN CONDENSADA de examen perfectamente equilibrada entre **650 y 750 palabras** en total (entre caja1 + caja2 + caja3) para escribir en 2 caras A4.
+      const prompt = `Actúa como especialista experto en didáctica y síntesis de contenidos para las oposiciones de Geografía e Historia (AGEH · Educación Secundaria · Comunidad Foral de Navarra).
+Lee íntegramente el contenido completo actual de las Cajas 1 a 4 junto con la Normativa Foral vinculada y realiza una SÍNTESIS EXPERTA DE ESTUDIO Y EXAMEN equilibrada entre **650 y 750 palabras en total** (sumando caja1 + caja2 + caja3, óptima para 2 caras A4 de examen).
 
 TEMA ${topicNumber ?? ''}: ${topicTitle}
 BLOQUE TEMÁTICO: ${block ?? 'Geografía e Historia'}
@@ -582,28 +986,36 @@ BLOQUE TEMÁTICO: ${block ?? 'Geografía e Historia'}
 NORMATIVA FORAL VINCULADA:
 ${normativaLines}
 
-CONTENIDO ACTUAL A CONDENSAR:
-[CAJA 1 - INTRODUCCIÓN]
-${String(intro ?? '').slice(0, 15000)}
+CONTENIDO COMPLETO ACTUAL A SINTETIZAR:
+[CAJA 1 ACTUAL]
+${String(intro ?? '').slice(0, 40000)}
 
-[CAJA 2 - DESARROLLO]
-${String(body ?? '').slice(0, 55000)}
+[CAJA 2 ACTUAL]
+${String(body ?? '').slice(0, 120000)}
 
-[CAJA 3 - CONCLUSIÓN Y TRASPOSICIÓN DIDÁCTICA]
-${String(conclusion ?? '').slice(0, 15000)}
+[CAJA 3 ACTUAL]
+${String(conclusion ?? '').slice(0, 40000)}
 
 [CAJA 4 - MNEMOTECNIAS]
 ${mnemonicsText}
 
-REQUISITOS ESTRICTOS:
-- Conserva todos los conceptos históricos/geográficos clave, fechas, autores, procesos y las referencias exactas a Navarra y su normativa foral activa (DF 67/2022, OF 64/2022, DF 72/2021 y demás normas activas).
-- Ajusta la extensión total (caja1 + caja2 + caja3) estrictamente entre 650 y 750 palabras:
-  1. caja1 (~100-115 palabras) en HTML limpio (<p>, <strong>).
-  2. caja2 (~430-500 palabras) en HTML limpio (<h3>, <p>, <ul>, <li>) con epígrafes muy claros y densidad académica.
-  3. caja3 (~110-135 palabras) en HTML limpio con Situación de Aprendizaje en Navarra, evaluación OF 64/2022 y DUA DF 72/2021.
-  4. caja4: 2-3 reglas mnemotécnicas ultra sintéticas para recordar este resumen.
-  5. resumenFicha: síntesis ejecutiva en 3-4 líneas de los puntos esenciales retenidos en la condensación.
-- No uses Markdown (** ni ##) dentro de caja1, caja2 ni caja3; usa únicamente HTML limpio.`;
+REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
+1. DISTRIBUCIÓN TEMÁTICA EN LAS 3 CAJAS PRINCIPALES + CAJA 4:
+- caja1 (Caja 1 · Fundamentos, origen y evolución, ~110-140 palabras): Extrae, sintetiza y agrupa los conceptos iniciales, definiciones base, antecedentes, evolución histórica o marco teórico presentes en el contenido cargado (incluyendo un breve encuadre LOMLOE / DF 67/2022 si aplica).
+- caja2 (Caja 2 · Desarrollo central, tipologías y procesos, ~400-470 palabras): Extrae, sintetiza y agrupa el núcleo principal del tema, clasificaciones, factores, dinámicas, estructuras, análisis regional o modelos explicativos presentes en el contenido cargado.
+- caja3 (Caja 3 · Impacto, aplicaciones, problemática o didáctica, ~120-150 palabras): Extrae, sintetiza y agrupa las consecuencias, situación actual, interacción humana/socioeconómica, problemáticas vigentes, políticas de gestión, recursos didácticos/TIC y su trasposición al aula en Navarra integrando la normativa foral activa (DF 67/2022, OF 64/2022, DF 72/2021 y demás normas vinculadas).
+- caja4 (Caja 4 · Mnemotecnias): 2 o 3 acrónimos o reglas mnemotécnicas ultra sintéticas construidas a partir de los datos clave del tema.
+- resumenFicha: síntesis ejecutiva en 3-4 líneas de los puntos esenciales retenidos y su encaje normativo.
+
+2. FORMATO DE VIÑETAS CON NEGRITA Y ESTILO SINTÉTICO:
+- Redacta caja1, caja2 y caja3 exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas siguiendo exactamente este patrón:
+  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación breve, directa, precisa y sintética.</li></ul>
+- Puedes agrupar bloques internos usando subtítulos claros <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
+- NO uses Markdown (** ni ## ni *), usa únicamente etiquetas HTML limpias (<ul>, <li>, <strong>, <h3>).
+
+3. FIDELIDAD ABSOLUTA Y CONCRECIÓN DE OPOSICIÓN:
+- Utiliza exclusivamente los datos históricos/geográficos, autores, teorías, fechas, cifras y términos exactos que aparecen en el contenido cargado (más la normativa foral vinculada para la concreción en Navarra). NO inventes datos externos.
+- Mantén máxima concreción y densidad académica, eliminando paja literaria y conservando todos los datos decisivos para destacar ante el tribunal.`;
 
       const response = await generateContentWithRetry(ai, {
         model: 'gemini-4-hydrogen',
@@ -613,9 +1025,18 @@ REQUISITOS ESTRICTOS:
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              caja1: { type: Type.STRING, description: 'Caja 1 condensada en HTML limpio (~100-115 palabras).' },
-              caja2: { type: Type.STRING, description: 'Caja 2 condensada en HTML limpio (~430-500 palabras).' },
-              caja3: { type: Type.STRING, description: 'Caja 3 condensada en HTML limpio (~110-135 palabras).' },
+              caja1: {
+                type: Type.STRING,
+                description: 'Caja 1 (Fundamentos, origen y evolución) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+              },
+              caja2: {
+                type: Type.STRING,
+                description: 'Caja 2 (Desarrollo central, tipologías y procesos) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+              },
+              caja3: {
+                type: Type.STRING,
+                description: 'Caja 3 (Impacto, aplicaciones, problemática o didáctica y Navarra) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+              },
               caja4: {
                 type: Type.ARRAY,
                 description: 'Caja 4: Reglas mnemotécnicas clave.',
@@ -647,9 +1068,9 @@ REQUISITOS ESTRICTOS:
       }>(response.text);
 
       res.json({
-        caja1: String(parsed.caja1 ?? ''),
-        caja2: String(parsed.caja2 ?? ''),
-        caja3: String(parsed.caja3 ?? ''),
+        caja1: normalizeBoxBulletsToHtml(parsed.caja1),
+        caja2: normalizeBoxBulletsToHtml(parsed.caja2),
+        caja3: normalizeBoxBulletsToHtml(parsed.caja3),
         caja4: Array.isArray(parsed.caja4) ? parsed.caja4 : [],
         resumenFicha: String(parsed.resumenFicha ?? ''),
       });
@@ -820,6 +1241,74 @@ INSTRUCCIONES DE AUDITORÍA:
           ? error.message
           : 'Error al auditar el borrador frente a la normativa foral.';
       console.error('Error in /api/gemini/audit-normativa:', message);
+      res.status(500).json({ error: message });
+    }
+  });
+
+  app.post('/api/gemini/polish-dictation', async (req, res) => {
+    try {
+      const { rawText, contextLabel, topicNumber, topicTitle, block, asHtml } = req.body ?? {};
+      const cleanedRaw = typeof rawText === 'string' ? rawText.trim() : '';
+      if (!cleanedRaw) {
+        res.status(400).json({ error: 'No se recibió texto dictado para redactar.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const formatRule =
+        asHtml !== false
+          ? 'Devuelve el texto redactado usando únicamente HTML limpio compatible con editor enriquecido (<p>, <strong>, <ul>, <li>, <h3> si corresponde). No uses Markdown (** ni ##) ni comentarios adicionales.'
+          : 'Devuelve el texto redactado en prosa limpia sin etiquetas HTML ni Markdown.';
+
+      const prompt = `Actúa como catedrático y preparador experto de oposiciones de Secundaria de Geografía e Historia en la Comunidad Foral de Navarra.
+El opositor acaba de dictar en voz alta el siguiente fragmento en bruto para "${contextLabel ?? 'Editor del tema'}":
+
+TEMA ${topicNumber ?? ''}: ${topicTitle ?? 'Tema de oposición de Geografía e Historia'}
+BLOQUE TEMÁTICO: ${block ?? 'Geografía e Historia'}
+
+TRANSCRIPCIÓN ORAL EN BRUTO:
+"""
+${cleanedRaw.slice(0, 20000)}
+"""
+
+INSTRUCCIONES ESTRICTAS:
+1. Corrige toda la puntuación (comas, puntos, punto y coma, tildes y mayúsculas en nombres propios, épocas históricas, autores y leyes).
+2. Elimina completamente muletillas orales ("eh", "este", "o sea", "bueno", "pues nada", "a ver", "digamos", "vale"), vacilaciones y repeticiones accidentales del habla.
+3. Transforma el texto en prosa académica rigurosa, precisa y elegante de nivel oposición de Geografía e Historia, manteniendo TODAS las ideas, datos, fechas, conceptos, topónimos y referencias normativas dictadas por el opositor sin inventar contenido ajeno.
+4. ${formatRule}`;
+
+      const response = await generateContentWithRetry(ai, {
+        model: 'gemini-4-hydrogen',
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              polishedText: {
+                type: Type.STRING,
+                description:
+                  'Texto académico riguroso y bien puntuado resultante de depurar el dictado oral.',
+              },
+            },
+            required: ['polishedText'],
+          },
+        },
+      });
+
+      const parsed = parseCleanGeminiJson<{ polishedText?: string }>(response.text);
+      const polishedText = String(parsed.polishedText ?? '').trim();
+      if (!polishedText) {
+        res.status(500).json({ error: 'Gemini devolvió una redacción vacía.' });
+        return;
+      }
+      res.json({ polishedText });
+    } catch (error: unknown) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Error al redactar el dictado con Gemini.';
+      console.error('Error in /api/gemini/polish-dictation:', message);
       res.status(500).json({ error: message });
     }
   });
@@ -1084,11 +1573,18 @@ INSTRUCCIONES DE AUDITORÍA:
       server: { middlewareMode: true },
       appType: 'spa',
     });
+    app.use((req, res, next) => {
+      if (req.method === 'GET' && (req.path === '/' || req.headers.accept?.includes('text/html'))) {
+        res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+      }
+      next();
+    });
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }

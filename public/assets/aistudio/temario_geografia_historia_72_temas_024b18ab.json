@@ -1,0 +1,882 @@
+{
+  "asignatura": "Geografía e Historia (AGEH)",
+  "editorial": "Rafael Montes (Academia Montes S.L.)",
+  "temas": [
+    {
+      "numero": "01",
+      "titulo": "La concepción del espacio geográfico. Corrientes actuales del pensamiento geográfico.",
+      "esquema": [
+        {
+          "apartado": "1. La concepción del espacio geográfico",
+          "subapartados": [
+            {
+              "titulo": "1.1. En torno al concepto de geografía",
+              "conceptos_clave": [
+                "Etimología: descripción de la Tierra (RAE).",
+                "Definición de Estébanez (1982): estudio de las variaciones de las distribuciones de los fenómenos de la superficie terrestre (abióticos, bióticos y culturales), relaciones medio natural-hombre y análisis de regiones.",
+                "Ramas: Geografía General (física y humana) y Geografía Regional.",
+                "Principios metodológicos: Localización y distribución (Ratzel), Comparación y generalización (Ritter y Vidal de la Blache), Relación (Brunhes), Explicación causal (Humboldt).",
+                "Objeto de estudio específico: el espacio."
+              ]
+            },
+            {
+              "titulo": "1.2. El espacio geográfico",
+              "conceptos_clave": [
+                "Definición: medio en el que el ser humano desarrolla su actividad; 'epidermis del planeta Tierra' (Tricart, 1969).",
+                "Espacio físico: componente material (espacio natural y espacio social/económico).",
+                "Características: relativo, dinámico y localizable.",
+                "Diferenciación entre región/territorio (unidades diferenciadas con límites), paisaje (parte visible del espacio geográfico) y escala (instrumento de análisis desde lo local a lo global)."
+              ]
+            },
+            {
+              "titulo": "1.3. Fuentes de información",
+              "conceptos_clave": [
+                "Herramientas: estadísticas, fuentes gráficas, fuentes literarias y mapas.",
+                "Uso según corriente: cuantitativos (estadística y matemáticas), posibilistas (cartografía), radicales (datos socioeconómicos), conductistas (percepción subjetiva)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "2. Corrientes actuales del pensamiento geográfico",
+          "subapartados": [
+            {
+              "titulo": "2.1. Evolución del saber geográfico hasta el siglo XIX",
+              "conceptos_clave": [
+                "Antigüedad clásica: Eratóstenes (fundador de la geografía, geografía general), Heródoto (geografía descriptiva), Ptolomeo (Almagesto, latitud y longitud).",
+                "Edad Media: retroceso por dogmatismo teológico.",
+                "Renacimiento (s. XV-XVI): recuperación de tradición antigua y descubrimientos. Mercator (Atlas) y Sebastian Münster (Cosmographia).",
+                "Siglo XVII: revolución científica, Bernhard Varenius (Geographia Generalis).",
+                "Siglo XVIII: parón metodológico, transición hacia el carácter explicativo."
+              ]
+            },
+            {
+              "titulo": "2.2. El nacimiento de la geografía moderna",
+              "conceptos_clave": [
+                "Padres de la geografía moderna: Alexander von Humboldt (Cosmos, geografía física, ciencia de síntesis) y Carl Ritter (Erdkunde, geografía humana, relación hombre-medio).",
+                "Institucionalización: creación de Escuelas Geográficas y cátedras universitarias (Ferdinand von Richthofen en Alemania, 1873).",
+                "Otros pioneros: Peschel, Davis, von Hann, Passarge, Vidal de la Blache, Reclus, Kropotkin, Ratzel."
+              ]
+            },
+            {
+              "titulo": "2.3. Principales paradigmas del siglo XIX y comienzos del XX",
+              "conceptos_clave": [
+                "Positivismo (Auguste Comte): escisión entre geografía física (ciencias de la tierra) y geografía humana (ciencias sociales, término de Jean Brunhes).",
+                "Escuela alemana y determinismo geográfico: el medio determina la vida humana y la cultura (Friedrich Ratzel, Antropogeografía; Walther Penck).",
+                "Paradigma posibilista y escuela francesa: el medio condiciona pero ofrece posibilidades de elección al ser humano activo. Nace la geografía regional (Paul Vidal de la Blache, Lucien Febvre).",
+                "Paradigma alternativo: geografía anarquista basada en la cooperación (Piotr Kropotkin y Elisée Reclus). Ecología humana en EE. UU. (Escuela de Chicago: Park y Burgess)."
+              ]
+            },
+            {
+              "titulo": "2.4. El pensamiento geográfico tras la Segunda Guerra Mundial",
+              "conceptos_clave": [
+                "Geografía cuantitativa (neopositivismo): leyes generales, estadística, SIG (Schaefer, Bunge, Círculo de Viena).",
+                "Geografía radical: compromiso social y cambio político frente a desigualdades (Antipode, David Harvey; Hérodote, Yves Lacoste).",
+                "Geografía del comportamiento y la percepción: mapas mentales e imagen subjetiva del espacio (Kenneth Boulding, Kevin Lynch).",
+                "Geografía humanística: rechazo al cuantitativismo, el ser humano y su experiencia en el centro.",
+                "Otras tendencias (desde años 80): geografía de género, postcolonial, nueva geografía cultural, geografía del bienestar y geopolítica (Peter J. Taylor, antecedentes en Ratzel y Rudolf Kjellén)."
+              ]
+            },
+            {
+              "titulo": "2.5. La geografía a comienzos del siglo XXI",
+              "conceptos_clave": [
+                "Retos: atomización, intrusismo, falta de reconocimiento e inversión.",
+                "Avances y figuras: Yi-Fu Tuan, Horacio Capel y Gustavo Buzai (paradigma geotecnológico y neogeografía).",
+                "Revolución de los SIG (Sistemas de Información Geográfica): capacidad de análisis espacial y generación de nueva información."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "3. Didáctica de la Geografía: principales recursos didácticos y uso de las TIC",
+          "subapartados": [
+            {
+              "titulo": "3.1. Principales recursos didácticos",
+              "conceptos_clave": [
+                "Superación del enfoque memorístico (estudios de Emilia Tonda y Segrelles).",
+                "Juegos de simulación: toma de decisiones en entornos simulados (Marrón).",
+                "Resolución de problemas reales: Aprendizaje Basado en Problemas (ABP)."
+              ]
+            },
+            {
+              "titulo": "3.2. Las nuevas tecnologías de la información y la comunicación en la enseñanza de la Geografía",
+              "conceptos_clave": [
+                "Uso de mapas web, cartografía digital y SIG educativos (Isaac Buzo, M.ª Luisa de Lázaro).",
+                "Ventajas: pensamiento geoespacial, motivación, trabajo multiescalar y aprendizaje por investigación."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "02",
+      "titulo": "Metodología del trabajo geográfico. Técnicas de trabajo.",
+      "esquema": [
+        {
+          "apartado": "1. Metodología del trabajo geográfico contemporáneo",
+          "subapartados": [
+            {
+              "titulo": "1.1. La geografía y sus principios metodológicos",
+              "conceptos_clave": [
+                "Naturaleza metodológicamente heterogénea (integración de ciencias naturales y sociales).",
+                "Principios metodológicos: Localización/distribución (Ratzel), Comparación/generalización (Ritter, Vidal de la Blache), Relación (Brunhes), Explicación causal (Humboldt).",
+                "Método científico (hipotético-deductivo): percepción del problema, observación directa/indirecta, hipótesis, recogida de datos, tratamiento de información y verificación/rechazo."
+              ]
+            },
+            {
+              "titulo": "1.2. Observación directa: trabajo de campo",
+              "conceptos_clave": [
+                "Salida al territorio con cuaderno de campo, muestras, fotografías, croquis y grabaciones.",
+                "En geografía física: elaboración de croquis (sin escala), mediciones (teodolito, clinómetro, brújula, altímetro) y orientación (GPS, brújula, sextante).",
+                "En geografía humana: cuestionarios/encuestas, muestreos, entrevistas y observación participante.",
+                "Posterior trabajo de gabinete para clasificar y analizar datos."
+              ]
+            },
+            {
+              "titulo": "1.3. Observación indirecta: fuentes de información geográfica",
+              "conceptos_clave": [
+                "Fuentes estadísticas: dependencia de metadatos, organismos como el INE, muestreos, índices geográficos, análisis matemático (factorial) y matrices geográficas (conectividad y accesibilidad).",
+                "Fuentes gráficas: histogramas de frecuencia, diagramas de barras, diagramas lineales (climogramas), gráficas de área, de banderola, sectoriales/ciclogramas, triangulares/ternarios y cliseries.",
+                "Los mapas: generales (físico, político, topográfico, geológico, histórico) y temáticos (puntos, flujos, coropletas, corocromáticos, isopletas [isobaras, isotermas, isoyetas, isohipsas], cartogramas, relieve estadístico y coremas).",
+                "Fuentes literarias: libros de viajes y literatura como motivación e información contextual (Estrabón, Ibn Battuta, Marco Polo, Humboldt, Vilagrasa, Valle)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "2. Técnicas del trabajo geográfico",
+          "subapartados": [
+            {
+              "titulo": "2.1. Técnicas cartográficas",
+              "conceptos_clave": [
+                "Elementos del mapa: escala (lineal o numérica), coordenadas geográficas (latitud y longitud) y sistema de proyección.",
+                "Propiedades cartográficas: equivalencia, conformidad y equidistancia (ninguna proyección cumple todas a la vez).",
+                "Trabajos cartográficos: representación del relieve (curvas de nivel/isohipsas, corte topográfico, bloque diagrama), triangulación y proyecciones.",
+                "Tipos de proyecciones: cenital/acimutal, cilíndrica (Mercator), cónica (Lambert) y matemáticas modificadas/combinadas (Sanson, Mollweide, Goode, UTM)."
+              ]
+            },
+            {
+              "titulo": "2.2. Fotografía aérea y teledetección",
+              "conceptos_clave": [
+                "Fotografía aérea: drones y aviones; tipos vertical (menor deformación) y panorámica; fotografía orbital (satélites).",
+                "Teledetección: adquisición de información a distancia mediante sensores y radiación (satélites como Meteosat, radares, boyas) para estudiar clima, glaciares, recursos, etc."
+              ]
+            },
+            {
+              "titulo": "2.3. Sistemas de Información Geográfica (SIG / GIS)",
+              "conceptos_clave": [
+                "Definición: software y hardware para gestionar y analizar grandes volúmenes de datos georreferenciados (distinto del CAD).",
+                "Funciones: entrada, gestión, manipulación, análisis (generación de nueva información) y representación.",
+                "Aplicaciones: rutas óptimas, catastro, urbanismo, prevención de riesgos, estudios de mercado, LBS (Servicios Basados en la Localización) con GPS.",
+                "Evolución: pioneros Waldo Tobler y Roger Tomlinson (CGIS en Canadá, años 60) hasta aplicaciones web actuales (Google Earth/Maps)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "3. Didáctica de la Geografía: principales recursos didácticos y uso de las TIC",
+          "subapartados": [
+            {
+              "titulo": "3.1. Principales recursos didácticos",
+              "conceptos_clave": [
+                "Juegos de simulación (Marrón).",
+                "Resolución de problemas reales / Aprendizaje Basado en Problemas (ABP)."
+              ]
+            },
+            {
+              "titulo": "3.2. Las nuevas tecnologías de la información y la comunicación en la enseñanza de la Geografía",
+              "conceptos_clave": [
+                "Integración de cartografía digital y SIG educativos (Isaac Buzo, M.ª Luisa de Lázaro) para desarrollar la inteligencia espacial."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "03",
+      "titulo": "La diversidad del medio geográfico en el planeta. La interacción de factores ecogeográficos.",
+      "esquema": [
+        {
+          "apartado": "1. Evolución de la actual formación del relieve del planeta",
+          "subapartados": [
+            {
+              "titulo": "1.1. La estructura terrestre",
+              "conceptos_clave": [
+                "Origen hace ~4600 millones de años.",
+                "Capas internas: corteza (oceánica y continental), manto (84% volumen, hasta discontinuidad de Gutenberg a 2900 km) y núcleo/endosfera (externo líquido, interno sólido de hierro y níquel).",
+                "Tipos de rocas: ígneas (granito, basalto), sedimentarias (caliza, arenisca, silíceas) y metamórficas (pizarra, cuarcita, gneis). Litosfera (corteza + manto superior rígido)."
+              ]
+            },
+            {
+              "titulo": "1.2. Los procesos geológicos",
+              "conceptos_clave": [
+                "Deriva continental (Alfred Wegener, 1912): fragmentación de Pangea en Laurasia y Gondwana.",
+                "Tectónica de placas (años 60): 7 grandes placas (Euroasiática, Africana, Indoaustraliana, Norteamericana, Sudamericana, Pacífica, Antártica) sobre la astenosfera.",
+                "Orogénesis y bordes de placas: divergentes/constructivos (dorsales, rifts), convergentes/destructivos o subducción (arcos insulares, fosas, cordilleras como el Himalaya) y pasivos/fallas transformantes (falla de San Andrés)."
+              ]
+            },
+            {
+              "titulo": "1.3. Historia geológica de nuestro planeta",
+              "conceptos_clave": [
+                "Precámbrica/Arcaica (4600-570 m.a.): Pangea y Panthalasa (Escudo Báltico, Highlands).",
+                "Primaria/Paleozoica (570-230 m.a.): plegamientos caledoniano y herciniano; división en Laurasia y Gondwana separados por el mar de Tetis.",
+                "Secundaria/Mesozoica (230-65 m.a.): calma orogénica, erosión y sedimentación.",
+                "Cenozoica: Terciario (plegamiento alpino: Alpes, Pirineos, Béticas, Atlas, Himalaya, Andes, Rocosas) y Cuaternario (1,8 m.a., erosión fluvial, terrazas, costas)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "2. Principales formaciones del relieve actual",
+          "subapartados": [
+            {
+              "titulo": "2.1. Las áreas sumergidas: el relieve oceánico",
+              "conceptos_clave": [
+                "Plataforma continental (<200 m), talud continental, llanura abisal (2200-5500 m, 40% fondo oceánico), dorsales oceánicas y fosas oceánicas."
+              ]
+            },
+            {
+              "titulo": "2.2. Las áreas emergidas: los continentes",
+              "conceptos_clave": [
+                "Escudos o cratones, plataformas (cobertera sedimentaria horizontal), orógenos y volcanes."
+              ]
+            },
+            {
+              "titulo": "2.3. El modelado y sus morfologías",
+              "conceptos_clave": [
+                "Erosión (areolar y diferencial) y agentes: agua, viento, gravedad, vegetación y acción antrópica.",
+                "Formas de modelado: granítico (domos, berrocales, caos de bolas, tor, piedras caballeras), kárstico (lapiaces, poljés, dolinas, cuevas, hoces, simas), arcilloso (cárcavas, badlands, páramos, campiñas), glaciar (circo, drumlins, ibones, morrenas, horns), volcánico (conos, calderas, pitones), desértico (erg, hamada, reg, wadis, oasis), litoral (acantilados, playas, marismas, flechas, tómbolos) y fluvial (gargantas, meandros, terrazas, deltas, estuarios)."
+              ]
+            },
+            {
+              "titulo": "2.4. Unidades estructurales del relieve",
+              "conceptos_clave": [
+                "Estructuras horizontales: mesas, muelas, páramos, cerros testigo, antecerros.",
+                "Estructuras inclinadas/monoclinales: cuestas, crestas, hogbacks.",
+                "Estructuras plegadas (anticlinal y sinclinal): relieve conforme, jurásico, invertido y apalachense.",
+                "Estructuras falladas (estilo germánico): bloques levantados (horst) y hundidos (graben o fosas tectónicas)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "3. La interacción entre el relieve y los diferentes factores ecogeográficos",
+          "subapartados": [
+            {
+              "titulo": "Conceptos y dinámica de sistemas",
+              "conceptos_clave": [
+                "Biogeografía (Josias Braun-Blanquet) y ecogeografía (enfoque ecológico y geográfico práctico).",
+                "Teoría General de Sistemas (Ludwig von Bertalanffy) aplicada al geosistema.",
+                "Elementos del ecosistema / medio natural: biotopo (relieve, hidrosfera, troposfera), biocenosis (fitocenosis, zoocenosis, microbiocenosis) y clima (factores astronómicos, geográficos y termodinámicos)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "4. Tipología de la diversidad del medio físico geográfico",
+          "subapartados": [
+            {
+              "titulo": "4.1. Las grandes unidades biogeográficas",
+              "conceptos_clave": [
+                "Reinos biogeográficos: Holártico, Paleotropical, Neotropical, Capense, Australiano, Antártico y reinos de transición.",
+                "Subdivisiones: regiones, provincias y sectores. Diferencia entre territorio y paisaje."
+              ]
+            },
+            {
+              "titulo": "4.2. Los diferentes medios geográficos del planeta",
+              "conceptos_clave": [
+                "Por dominancia de elementos: abióticos, bióticos y antrópicos.",
+                "Por características espaciales: zonalidad (latitudinal y altitudinal) y azonalidad.",
+                "Por escala temporal: precuaternarios, cuaternarios e históricos.",
+                "Por funcionalidad: paisaje rural, urbano y natural.",
+                "Por características bioclimáticas: forestales tropicales húmedos, tropicales de estación seca, no forestales áridos, templados subtropicales, templados mediterráneos, templados oceánicos, forestales fríos, no forestales fríos (polar/periglaciar) y no zonales de montaña."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "5. Unidades morfoestructurales dominantes",
+          "subapartados": [
+            {
+              "titulo": "Grandes conjuntos del relieve terrestre",
+              "conceptos_clave": [
+                "Escudos o zócalos: septentrional (báltico, ruso-siberiano, canadiense) y meridional (sudamericano, africano, arábigo, australiano).",
+                "Macizos antiguos: Montes de la Era Primaria rejuvenecidos en el Terciario (Central francés, Hespérico, Brasilia, etc.).",
+                "Cuencas sedimentarias: terrenos bajos (<200 m) rellenos de sedimentos (Delta del Nilo, Ganges, graben del Rin, Chad).",
+                "Cordilleras del plegamiento alpino: levantadas en el Cenozoico (Andes, Rocosas, Atlas, Alpes, Pirineos, Cáucaso, Himalaya)."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "04",
+      "titulo": "Climas y zonas bioclimáticas. El tiempo y el clima como condicionantes de las actividades humanas.",
+      "esquema": [
+        {
+          "apartado": "1. El estudio del tiempo y del clima",
+          "subapartados": [
+            {
+              "titulo": "Conceptos y evolución histórica",
+              "conceptos_clave": [
+                "Tiempo (Meteorología): estado de la atmósfera en un lugar y momento concretos.",
+                "Clima (Climatología): comportamiento cíclico de la atmósfera en periodos >= 30 años.",
+                "Hitos: Aristóteles (Meteorología), exploraciones s. XV (alisios), Galileo (termómetro), Torricelli (barómetro), Hooke (anemómetro), Fahrenheit, satélites actuales."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "2. Principales factores y elementos climáticos",
+          "subapartados": [
+            {
+              "titulo": "2.1. Factores que determinan el clima",
+              "conceptos_clave": [
+                "Astronómicos: latitud (inclinación de rayos solares) y movimiento de traslación (estaciones).",
+                "Geográficos: oceanidad (efecto termostato del mar), continentalidad (amplitud térmica alta >20°C) y relieve (gradiente térmico 0,6°C/100m, efecto Foehn, barlovento/sotavento).",
+                "Termodinámicos: masas de aire, frentes (frente polar), centros de acción (anticiclones >1013 mb y borrascas <1013 mb) y jet stream o corriente en chorro (DANA / gota fría)."
+              ]
+            },
+            {
+              "titulo": "2.2. Circulación general atmosférica",
+              "conceptos_clave": [
+                "Efecto Coriolis y cinturones de presión: bajas presiones ecuatoriales (0°-5°), altas presiones subtropicales (20°-30°, célula de Hadley), bajas presiones templadas (50°-60°, célula de Ferrel) y altas presiones polares (70°-90°, célula polar)."
+              ]
+            },
+            {
+              "titulo": "2.3. Elementos climáticos",
+              "conceptos_clave": [
+                "Insolación, nubosidad (octas), temperatura (isotermas), humedad del aire, presión atmosférica (1013 mb normal, isobaras), viento, precipitaciones (punto de rocío, isoyetas) y evaporación/aridez (evapotranspiración, índices de Patton, Gaussen, Martonne, Lang, Dantín-Revenga)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "3. Tipos de clima y modelos de análisis e interpretación climática",
+          "subapartados": [
+            {
+              "titulo": "3.1. Problemas de una clasificación climática. Principales modelos",
+              "conceptos_clave": [
+                "Dificultad de combinar múltiples factores.",
+                "Modelos: biogeográficos (Miller, Walter, UNESCO-FAO), climáticos (Thornthwaite, Strahler, Flohn, Köppen), escuela francesa (topónimos) y morfoclimáticos (Tricart y Cailleux)."
+              ]
+            },
+            {
+              "titulo": "3.2. Clasificación climática de Köppen",
+              "conceptos_clave": [
+                "Primer nivel (bioclimas): A (tropical >18°C), B (árido), C (templado mes frío -3°C a 18°C), D (frío mes frío <-3°C, cálido >=10°C), E (polar mes cálido <10°C), H (alta montaña).",
+                "Segundo nivel (precipitaciones): f (sin estación seca), w (seca en invierno), s (seca en verano), m (monzónico); S (estepario), W (desértico); T (tundra), F (hielo perpetuo).",
+                "Tercer nivel (temperaturas): a (>22°C), b (<22°C, >=4 meses >10°C), c (<4 meses >10°C), d (mes frío <-38°C); h (>18°C anual), k (<=18°C anual)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "4. Zonas bioclimáticas del planeta",
+          "subapartados": [
+            {
+              "titulo": "4.1. Criterios de zonación",
+              "conceptos_clave": [
+                "Zonación astronómica (zona fría, templada, cálida), perturbaciones por corrientes marinas (cálidas como Gulf Stream/Kuro Shivo; frías como Labrador/Oya Shivo) y factores geográficos."
+              ]
+            },
+            {
+              "titulo": "4.2. Bioclimas forestales",
+              "conceptos_clave": [
+                "Tropicales (A): Ecuatorial (Af - selva siempreverde, suelos lateríticos), Tropical de sabana (Aw - subecuatorial, sudanés, saheliense), Monzónico (Am - jungla, Sudeste asiático).",
+                "Templados (C): Chino/subtropical húmedo (Cfa - laurisilva), Mediterráneo (Csa/Csb - bosque esclerófilo, maquia y garriga), Pampeano (Cwa/Cwb - pradera de gramíneas, suelos ricos en humus), Oceánico (Cfb/Cfc - caducifolias: haya, roble, landas).",
+                "Fríos (D): Continental (Dfa, Dfb, Dfc, Dfd - estepa, pradera, bosque mixto, taiga de coníferas, suelos podzoles)."
+              ]
+            },
+            {
+              "titulo": "4.3. Bioclimas no forestales",
+              "conceptos_clave": [
+                "Climas áridos (B): desértico (BWh cálido, BWk frío; vegetación acheb, wadis) y estepario (BSh, BSk).",
+                "Climas fríos (E): tundra (ET - musgos, líquenes, permafrost), hielo perpetuo (EF) y polar marítimo (EM)."
+              ]
+            },
+            {
+              "titulo": "4.4. Climas no zonales",
+              "conceptos_clave": [
+                "Clima de montaña (H): gradiente térmico, contraste solana/umbría y barlovento/sotavento, cliserie altitudinal."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "5. El clima como condicionante de la acción humana",
+          "subapartados": [
+            {
+              "titulo": "5.1. Adaptación del ser humano al clima",
+              "conceptos_clave": [
+                "Confort climático (índice de Olgyay).",
+                "Influencia en: distribución de la población (concentración en zonas templadas y monzónicas), actividades agropecuarias (agroclimatología), industria, turismo (sol y playa vs. nieve) y salud/enfermedades."
+              ]
+            },
+            {
+              "titulo": "5.2. Alteraciones del tiempo y del clima",
+              "conceptos_clave": [
+                "Alteración del tiempo: lluvias artificiales (siembra de nubes).",
+                "Calentamiento global y cambio climático: aumento de gases de efecto invernadero (CO2, metano, óxido nitroso), informes del IPCC, subida del nivel del mar, deshielo, fenómenos extremos y desertificación."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "05",
+      "titulo": "La acción humana sobre el medio. Problemática actual.",
+      "esquema": [
+        {
+          "apartado": "1. Repercusiones de la acción humana sobre el medio",
+          "subapartados": [
+            {
+              "titulo": "1.1. Los ecosistemas y la Ecología",
+              "conceptos_clave": [
+                "Ruptura del equilibrio a partir de la Revolución Industrial.",
+                "Ecosistema (Teoría General de Sistemas, Von Bertalanffy): interacción entre biotopo (litosfera, hidrosfera, troposfera) y biocenosis (fitocenosis, zoocenosis, microbiocenosis).",
+                "Ecología: término acuñado por Ernst Haeckel (1866); visión holística actual (Fritjof Capra)."
+              ]
+            },
+            {
+              "titulo": "1.2. Medio ambiente: medio natural y medio humanizado",
+              "conceptos_clave": [
+                "Medio ambiente: elementos físicos, químicos, biológicos y culturales (Día Mundial: 5 de junio).",
+                "Medio natural: ecosistema sin intervención humana apreciable.",
+                "Medio humanizado: medio rural (proveedor primario) y medio urbano (transformación profunda, funciones secundarias/terciarias, alta vulnerabilidad)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "2. El cambio climático",
+          "subapartados": [
+            {
+              "titulo": "Causas y consecuencias del calentamiento global",
+              "conceptos_clave": [
+                "Incremento antrópico de gases de efecto invernadero: CO2 (+40% desde era industrial por combustibles fósiles y deforestación), metano (ganadería) y óxido nitroso (fertilizantes).",
+                "Datos IPCC (2014) y FAO: aumento de temperatura global, deshielo ártico, subida del nivel del mar, sequías, eventos meteorológicos extremos y pérdida de ecosistemas."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "3. Problemas medioambientales en la actualidad",
+          "subapartados": [
+            {
+              "titulo": "3.1. Sobreexplotación de los recursos naturales",
+              "conceptos_clave": [
+                "Crecimiento demográfico exponencial: agotamiento de recursos, sobrepesca (77% especies afectadas según FAO) y hambre por mala distribución.",
+                "Pérdida de biodiversidad: especies invasoras, caza, contaminación, revolución verde y biotecnológica (>26.000 especies amenazadas según UICN 2018).",
+                "Degradación de suelos y vegetación: mala gestión agrícola, especulación urbanística, roturación excesiva.",
+                "Degradación hidrológica: agotamiento de acuíferos, desecación de humedales (ej. mar de Aral).",
+                "Deforestación y desertificación: tala en selvas (Amazonia) y sobreexplotación de tierras marginales.",
+                "Aumento de la demanda energética: dependencia del petróleo frente a nuclear y energías renovables."
+              ]
+            },
+            {
+              "titulo": "3.2. Impacto ambiental de la actividad humana en las sociedades industriales",
+              "conceptos_clave": [
+                "Contaminación atmosférica: industrias, combustibles fósiles, transporte (CO, plomo, óxidos de nitrógeno).",
+                "Contaminación del microclima urbano: smog, lluvia ácida e isla de calor.",
+                "Contaminación de la hidrosfera: eutrofización (fertilizantes), aguas residuales urbanas, mareas negras y contaminación térmica.",
+                "Destrucción de la capa de ozono: gases CFC y agujero sobre la Antártida (en recuperación progresiva)."
+              ]
+            },
+            {
+              "titulo": "3.3. Otras contaminaciones",
+              "conceptos_clave": [
+                "Contaminación radiactiva: minería de uranio, reactores, residuos nucleares y accidentes (Chernóbil 1986, Fukushima 2011).",
+                "Tratamiento de residuos: agrícolas, industriales, urbanos (vertederos, incineración vs. reciclaje y valorización energética).",
+                "Contaminación acústica: exceso de ruido (>70 dB según OMS).",
+                "Contaminación lumínica: exceso de iluminación nocturna artificial (Ley 6/2001)."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "4. Ecologismo y políticas medioambientales",
+          "subapartados": [
+            {
+              "titulo": "4.1. Ecologismo y conciencia ecológica",
+              "conceptos_clave": [
+                "Antecedentes: Ricardo, Malthus, Stuart Mill; Ecología Humana (años 30) y Eugene P. Odum (1959).",
+                "Movimiento ecologista (desde mayo del 68): ADENA, Greenpeace (1972) y partidos verdes.",
+                "Corrientes: crecimiento cero, postura economista (BEN en vez de PIB), hipótesis Gaia (Lovelock), decrecimiento productivo y propuestas de Yves Lacoste."
+              ]
+            },
+            {
+              "titulo": "4.2. Conferencias internacionales sobre medio ambiente",
+              "conceptos_clave": [
+                "Estocolmo (1972): primer gran foro mundial (PNUMA).",
+                "Informe Brundtland (1987) y Conferencia de Bergen (1990).",
+                "Cumbre de la Tierra de Río (1992): Declaración de Río, Agenda 21, Carta de la Tierra, convenios de Cambio Climático y Biodiversidad.",
+                "Cumbre de Johannesburgo (2002) y Río+20 (2012).",
+                "Cumbres del Clima (CMNUCC): Protocolo de Kioto (1998, en vigor 2004), Doha (COP 18), Lima (COP 20) y Acuerdo de París (COP 21, 2015: límite de 2°C)."
+              ]
+            },
+            {
+              "titulo": "4.3. Políticas ambientales",
+              "conceptos_clave": [
+                "Principios: industria sostenible, sustitución y 'quien contamina paga'.",
+                "Instrumentos: jurídicos, administrativos, técnicos y económicos/fiscales.",
+                "Problemas: falta de coordinación sectorial, cortoplacismo electoral y dificultad de gestión multinivel."
+              ]
+            }
+          ]
+        },
+        {
+          "apartado": "5. Educación y protección del medio ambiente",
+          "subapartados": [
+            {
+              "titulo": "Instrumentos de protección y educación ambiental",
+              "conceptos_clave": [
+                "Protección: Parques Nacionales, reservas de la biosfera, restauración, reciclaje, evaluaciones de impacto ambiental.",
+                "Educación ambiental: Carta de Belgrado (1975), Conferencia de Tbilisi (1977), Década de la Educación para el Desarrollo Sostenible de la UNESCO (2005-2014) e informe de Ecologistas en Acción (2006)."
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "numero": "06",
+      "titulo": "La población mundial: modelos demográficos y desigualdades espaciales.",
+      "esquema": []
+    },
+    {
+      "numero": "07",
+      "titulo": "El espacio rural. Actividades agrarias: situación y perspectivas en España y en el mundo.",
+      "esquema": []
+    },
+    {
+      "numero": "08",
+      "titulo": "El espacio y la actividad industrial. Materias primas y fuentes de energía.",
+      "esquema": []
+    },
+    {
+      "numero": "09",
+      "titulo": "Las actividades terciarias en las economías desarrolladas.",
+      "esquema": []
+    },
+    {
+      "numero": "10",
+      "titulo": "El proceso de urbanización en el planeta. Repercusiones ambientales y socioeconómicas.",
+      "esquema": []
+    },
+    {
+      "numero": "11",
+      "titulo": "Los países de la Comunidad Europea: aspectos físicos, sociales y económicos.",
+      "esquema": []
+    },
+    {
+      "numero": "12",
+      "titulo": "China, sociedad y economía.",
+      "esquema": []
+    },
+    {
+      "numero": "13",
+      "titulo": "Japón y el área del Pacífico: desarrollo industrial y comercial.",
+      "esquema": []
+    },
+    {
+      "numero": "14",
+      "titulo": "África: territorio y sociedades. África mediterránea y África subsahariana: contrastes físicos, socioeconómicos y culturales.",
+      "esquema": []
+    },
+    {
+      "numero": "15",
+      "titulo": "Iberoamérica: medio físico y sociedades. Espacios y actividades económicas.",
+      "esquema": []
+    },
+    {
+      "numero": "16",
+      "titulo": "La Península Ibérica: relieve, clima y vegetación. Diversidad regional de la España peninsular e insular.",
+      "esquema": []
+    },
+    {
+      "numero": "17",
+      "titulo": "La actual ordenación territorial del Estado español. Raíces históricas.",
+      "esquema": []
+    },
+    {
+      "numero": "18",
+      "titulo": "La población española actual. Áreas de densidad y corrientes migratorias.",
+      "esquema": []
+    },
+    {
+      "numero": "19",
+      "titulo": "El conocimiento histórico. Tiempo histórico y categorías temporales. El historiador y las fuentes. Explicación y comprensión en historia.",
+      "esquema": []
+    },
+    {
+      "numero": "20",
+      "titulo": "Grandes líneas de investigación histórica en los siglos XIX y XX.",
+      "esquema": []
+    },
+    {
+      "numero": "21",
+      "titulo": "Proceso de hominización y cultura material. La aportación de la antropología histórica.",
+      "esquema": []
+    },
+    {
+      "numero": "22",
+      "titulo": "Del Neolítico a las sociedades urbanas del Próximo Oriente. Fuentes arqueológicas.",
+      "esquema": []
+    },
+    {
+      "numero": "23",
+      "titulo": "La Península Ibérica hasta la dominación romana.",
+      "esquema": []
+    },
+    {
+      "numero": "24",
+      "titulo": "La civilización grecolatina.",
+      "esquema": []
+    },
+    {
+      "numero": "25",
+      "titulo": "Orígenes y desarrollo del feudalismo. La economía señorial. Debate historiográfico.",
+      "esquema": []
+    },
+    {
+      "numero": "26",
+      "titulo": "Nacimiento y expansión del Islam.",
+      "esquema": []
+    },
+    {
+      "numero": "27",
+      "titulo": "Al-Andalus: política, sociedad y cultura.",
+      "esquema": []
+    },
+    {
+      "numero": "28",
+      "titulo": "La expansión de los reinos cristianos en la Península Ibérica.",
+      "esquema": []
+    },
+    {
+      "numero": "29",
+      "titulo": "La formación de las monarquías feudales en la Europa occidental. El origen de los Estados modernos.",
+      "esquema": []
+    },
+    {
+      "numero": "30",
+      "titulo": "Los reinos peninsulares en los siglos XIV y XV. Conflictos sociales. Diversidad cultural.",
+      "esquema": []
+    },
+    {
+      "numero": "31",
+      "titulo": "La cultura renacentista. Los enfrentamientos político-religiosos del siglo XVI.",
+      "esquema": []
+    },
+    {
+      "numero": "32",
+      "titulo": "La monarquía hispánica bajo los Austrias: aspectos políticos, económicos y culturales.",
+      "esquema": []
+    },
+    {
+      "numero": "33",
+      "titulo": "Conquista, colonización y administración de la América hispánica en los siglos XVI al XVIII.",
+      "esquema": []
+    },
+    {
+      "numero": "34",
+      "titulo": "El pensamiento político moderno: del Humanismo a la Ilustración.",
+      "esquema": []
+    },
+    {
+      "numero": "35",
+      "titulo": "Crecimiento económico, estructuras y mentalidades sociales en la Europa del siglo XVIII. Las transformaciones políticas en la España del siglo XVIII.",
+      "esquema": []
+    },
+    {
+      "numero": "36",
+      "titulo": "El debate historiográfico sobre la Revolución Francesa.",
+      "esquema": []
+    },
+    {
+      "numero": "37",
+      "titulo": "Sentido del Imperio napoleónico y su proyección en Europa y España.",
+      "esquema": []
+    },
+    {
+      "numero": "38",
+      "titulo": "La Revolución industrial y la industrialización.",
+      "esquema": []
+    },
+    {
+      "numero": "39",
+      "titulo": "La construcción del Estado liberal y primeros intentos democratizadores en la España del siglo XIX.",
+      "esquema": []
+    },
+    {
+      "numero": "40",
+      "titulo": "Transformaciones agrarias y proceso de industrialización en la España del siglo XIX.",
+      "esquema": []
+    },
+    {
+      "numero": "41",
+      "titulo": "Nacionalismo y liberalismo en la Europa del siglo XIX.",
+      "esquema": []
+    },
+    {
+      "numero": "42",
+      "titulo": "Imperialismo y expansión colonial. Los conflictos internacionales antes de 1914.",
+      "esquema": []
+    },
+    {
+      "numero": "43",
+      "titulo": "Pensamiento político y económico en el siglo XIX.",
+      "esquema": []
+    },
+    {
+      "numero": "44",
+      "titulo": "El proceso de independencia de América Latina.",
+      "esquema": []
+    },
+    {
+      "numero": "45",
+      "titulo": "Las transformaciones del Extremo Oriente desde 1886 a 1949.",
+      "esquema": []
+    },
+    {
+      "numero": "46",
+      "titulo": "La Primera Guerra Mundial y las relaciones internacionales en el período de entreguerras. La crisis de 1929.",
+      "esquema": []
+    },
+    {
+      "numero": "47",
+      "titulo": "Fascismo y neofascismo: caracteres y circunstancias en que se desarrollan.",
+      "esquema": []
+    },
+    {
+      "numero": "48",
+      "titulo": "España: la II República y la Guerra Civil.",
+      "esquema": []
+    },
+    {
+      "numero": "49",
+      "titulo": "La Revolución rusa y la constitución del Estado soviético.",
+      "esquema": []
+    },
+    {
+      "numero": "50",
+      "titulo": "La Segunda Guerra Mundial.",
+      "esquema": []
+    },
+    {
+      "numero": "51",
+      "titulo": "Descolonización y Tercer Mundo.",
+      "esquema": []
+    },
+    {
+      "numero": "52",
+      "titulo": "La dictadura franquista: régimen político, evolución social y económica.",
+      "esquema": []
+    },
+    {
+      "numero": "53",
+      "titulo": "La transición política en España. La Constitución de 1978 y el Estado de las Autonomías.",
+      "esquema": []
+    },
+    {
+      "numero": "54",
+      "titulo": "La construcción de la Comunidad Europea.",
+      "esquema": []
+    },
+    {
+      "numero": "55",
+      "titulo": "Teoría y función del arte. Análisis e interpretación de la obra de arte.",
+      "esquema": []
+    },
+    {
+      "numero": "56",
+      "titulo": "El arte clásico: Grecia y Roma.",
+      "esquema": []
+    },
+    {
+      "numero": "57",
+      "titulo": "El arte románico.",
+      "esquema": []
+    },
+    {
+      "numero": "58",
+      "titulo": "El arte islámico.",
+      "esquema": []
+    },
+    {
+      "numero": "59",
+      "titulo": "El arte gótico.",
+      "esquema": []
+    },
+    {
+      "numero": "60",
+      "titulo": "El arte del Renacimiento italiano y su influencia.",
+      "esquema": []
+    },
+    {
+      "numero": "61",
+      "titulo": "El arte barroco.",
+      "esquema": []
+    },
+    {
+      "numero": "62",
+      "titulo": "Velázquez y Goya en su contexto artístico.",
+      "esquema": []
+    },
+    {
+      "numero": "63",
+      "titulo": "Las artes plásticas del Impresionismo a la Abstracción.",
+      "esquema": []
+    },
+    {
+      "numero": "64",
+      "titulo": "La arquitectura en los siglos XIX y XX. El Modernismo.",
+      "esquema": []
+    },
+    {
+      "numero": "65",
+      "titulo": "Picasso, Dalí y Miró en su contexto artístico.",
+      "esquema": []
+    },
+    {
+      "numero": "66",
+      "titulo": "Interdependencias y desequilibrios en el mundo actual. Desarrollo y subdesarrollo. Desarrollo sostenible.",
+      "esquema": []
+    },
+    {
+      "numero": "67",
+      "titulo": "Análisis de la Constitución española de 1978.",
+      "esquema": []
+    },
+    {
+      "numero": "68",
+      "titulo": "Organización económica y mundo del trabajo. La inflación, el desempleo y la política monetaria.",
+      "esquema": []
+    },
+    {
+      "numero": "69",
+      "titulo": "Regímenes políticos y sus conflictos internos en el mundo actual. Principales focos de tensión en las relaciones internacionales.",
+      "esquema": []
+    },
+    {
+      "numero": "70",
+      "titulo": "Medios de comunicación y sociedad de masas.",
+      "esquema": []
+    },
+    {
+      "numero": "71",
+      "titulo": "Revolución científico-técnica en el siglo XX. Implicaciones en la sociedad.",
+      "esquema": []
+    },
+    {
+      "numero": "72",
+      "titulo": "Cambio social y movimientos alternativos. Feminismo, pacifismo y ecologismo.",
+      "esquema": []
+    }
+  ]
+}

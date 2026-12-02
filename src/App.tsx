@@ -24,7 +24,7 @@ import type {
   TribunalConfig,
 } from './types';
 import { exportStateAsJson, importStateFromJsonFile } from './utils/localBackup';
-import { deletePdfBlob, savePdfBlob } from './utils/pdfStorage';
+import { deletePdfBlob, getPdfBlob, savePdfBlob } from './utils/pdfStorage';
 import { computeSweetSpot } from './utils/probability';
 import { stripHtmlToPlainText } from './utils/richText';
 import {
@@ -32,6 +32,7 @@ import {
   getTopicSynergyInfo,
 } from './utils/synergyEngine';
 import {
+  parseTopicsJsonFile,
   parseUploadedLegislationFile,
   type ExtractedSyllabusTopic,
 } from './utils/syllabusParser';
@@ -67,6 +68,39 @@ function isNonDefaultDraft(topic: Partial<TopicItem>, fallbackByNumber: Map<stri
     );
   }
   return isTopicContentDifferent(topic, fallback);
+}
+
+function isBaseVersionOnly(v: { originLabel?: string; label?: string }): boolean {
+  const origin = (v.originLabel ?? '').trim();
+  const label = (v.label ?? '').trim();
+  return (
+    origin === 'Base inicial' ||
+    origin === 'Base JSON' ||
+    label.includes('Base inicial') ||
+    label.includes('Base JSON')
+  );
+}
+
+function isAutoPlaceholderText(topic: TopicItem): boolean {
+  const introPlain = stripHtmlToPlainText(topic.intro ?? '').trim();
+  const bodyPlain = stripHtmlToPlainText(topic.body ?? '').trim();
+  const concPlain = stripHtmlToPlainText(topic.conclusion ?? '').trim();
+
+  if (!introPlain && !bodyPlain && !concPlain) return true;
+
+  const looksLikeAutoIntro =
+    !introPlain || introPlain.startsWith('El estudio de "');
+  const looksLikeAutoBody =
+    !bodyPlain ||
+    bodyPlain.startsWith('Desarrollo científico y base de conocimiento de "') ||
+    bodyPlain.startsWith('1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "') ||
+    bodyPlain.startsWith('1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrollo sistemático');
+  const looksLikeAutoConc =
+    !concPlain ||
+    concPlain.startsWith('Conclusión y Situación de Aprendizaje') ||
+    concPlain.startsWith('En el aula navarra (DF 67/2022 y OF 64/2022), este tema fundamenta');
+
+  return looksLikeAutoIntro && looksLikeAutoBody && looksLikeAutoConc;
 }
 
 function mergeLegacyDraftsIntoState(state: AppState): AppState {
@@ -210,23 +244,187 @@ function writeStateToStorage(nextState: AppState): void {
   }
 }
 
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function asSafeString(val: unknown, fallback = ''): string {
+  if (typeof val === 'string') return val;
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  return fallback;
+}
+
+function asFiniteNumber(val: unknown, fallback: number, min?: number, max?: number): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  let result = num;
+  if (typeof min === 'number') result = Math.max(min, result);
+  if (typeof max === 'number') result = Math.min(max, result);
+  return result;
+}
+
+function sanitizeNormativaItem(raw: unknown, idx: number): NormativaItem | null {
+  if (!isPlainRecord(raw)) return null;
+  const code = asSafeString(raw.code).trim();
+  const title = asSafeString(raw.title).trim();
+  const fileName = asSafeString(raw.fileName).trim();
+  if (!code && !title && !fileName) return null;
+
+  const activeBySpecRaw = isPlainRecord(raw.activeBySpecialty) ? raw.activeBySpecialty : undefined;
+  const activeBySpecialty: Partial<Record<SpecialtyId, boolean>> | undefined = activeBySpecRaw
+    ? {
+        'geografia-historia': Boolean(activeBySpecRaw['geografia-historia']),
+      }
+    : undefined;
+
+  return {
+    id: asSafeString(raw.id).trim() || `norm-san-${idx}`,
+    code: code || fileName || `Norma ${idx + 1}`,
+    title: title || code || fileName || `Normativa ${idx + 1}`,
+    description: asSafeString(raw.description),
+    quote: asSafeString(raw.quote),
+    verified: typeof raw.verified === 'boolean' ? raw.verified : true,
+    isUploaded: Boolean(raw.isUploaded),
+    fileId: typeof raw.fileId === 'string' ? raw.fileId : undefined,
+    fileName: fileName || undefined,
+    fileSize: typeof raw.fileSize === 'string' ? raw.fileSize : undefined,
+    uploadedAt: typeof raw.uploadedAt === 'string' ? raw.uploadedAt : undefined,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty,
+  };
+}
+
+function sanitizeTopicItem(
+  raw: unknown,
+  idx: number,
+  fallbackByNumber: Map<string, TopicItem>
+): TopicItem | null {
+  if (!isPlainRecord(raw)) return null;
+
+  const numStr = asSafeString(raw.number).trim() || String(idx + 1).padStart(2, '0');
+  const fb = fallbackByNumber.get(numStr);
+
+  const rawStatus = raw.status;
+  const status: TopicItem['status'] =
+    rawStatus === 'ready' || rawStatus === 'drafting' || rawStatus === 'pending'
+      ? rawStatus
+      : fb?.status ?? 'pending';
+
+  const rawTanda = Number(raw.tanda);
+  const tanda: 1 | 2 | 3 | 4 =
+    rawTanda === 1 || rawTanda === 2 || rawTanda === 3 || rawTanda === 4
+      ? rawTanda
+      : fb?.tanda ?? 1;
+
+  const rawReviewStage = raw.nextReviewStage;
+  const nextReviewStage: TopicItem['nextReviewStage'] =
+    rawReviewStage === 'R1' ||
+    rawReviewStage === 'R2' ||
+    rawReviewStage === 'R3' ||
+    rawReviewStage === 'R4'
+      ? rawReviewStage
+      : fb?.nextReviewStage ?? 'R1';
+
+  const sources = Array.isArray(raw.sources)
+    ? raw.sources
+        .filter((s): s is Record<string, unknown> => isPlainRecord(s))
+        .map((s, sIdx) => ({
+          id: asSafeString(s.id).trim() || `src-${idx}-${sIdx}`,
+          name: asSafeString(s.name).trim() || 'Archivo adjunto',
+          pages: asSafeString(s.pages).trim() || 'Pág 1',
+          bookmark: typeof s.bookmark === 'string' ? s.bookmark : undefined,
+          usesMasterGuide: typeof s.usesMasterGuide === 'boolean' ? s.usesMasterGuide : undefined,
+          startPage:
+            typeof s.startPage === 'number' && Number.isFinite(s.startPage)
+              ? s.startPage
+              : undefined,
+          hasLocalFile: typeof s.hasLocalFile === 'boolean' ? s.hasLocalFile : undefined,
+        }))
+    : fb?.sources ?? [];
+
+  const mnemonics = Array.isArray(raw.mnemonics)
+    ? raw.mnemonics
+        .filter((m): m is Record<string, unknown> => isPlainRecord(m))
+        .map((m, mIdx) => ({
+          id: asSafeString(m.id).trim() || `mn-${idx}-${mIdx}`,
+          title: asSafeString(m.title).trim() || 'Regla',
+          detail: asSafeString(m.detail),
+        }))
+    : fb?.mnemonics ?? [];
+
+  const editorFontSize =
+    raw.editorFontSize === '12px' ||
+    raw.editorFontSize === '14px' ||
+    raw.editorFontSize === '16px' ||
+    raw.editorFontSize === '19px'
+      ? raw.editorFontSize
+      : fb?.editorFontSize;
+
+  const safeTopic: TopicItem = {
+    id: asSafeString(raw.id).trim() || fb?.id || `tema-${numStr}-${idx}`,
+    number: numStr,
+    title: asSafeString(raw.title).trim() || fb?.title || `Tema ${numStr}`,
+    block: asSafeString(raw.block).trim() || fb?.block || 'Bloque General',
+    status,
+    synergyWith: typeof raw.synergyWith === 'string' ? raw.synergyWith : fb?.synergyWith ?? null,
+    synergyLabel: typeof raw.synergyLabel === 'string' ? raw.synergyLabel : fb?.synergyLabel ?? null,
+    isNavarraSpecific:
+      typeof raw.isNavarraSpecific === 'boolean'
+        ? raw.isNavarraSpecific
+        : fb?.isNavarraSpecific ?? false,
+    tanda,
+    selected: typeof raw.selected === 'boolean' ? raw.selected : fb?.selected ?? false,
+    normativaCode:
+      asSafeString(raw.normativaCode).trim() || fb?.normativaCode || 'DF 67/2022 · Currículo CFN',
+    aulaApplication: asSafeString(raw.aulaApplication, fb?.aulaApplication ?? ''),
+    tribunalTip: asSafeString(raw.tribunalTip, fb?.tribunalTip ?? ''),
+    intro: asSafeString(raw.intro, fb?.intro ?? ''),
+    body: asSafeString(raw.body, fb?.body ?? ''),
+    conclusion: asSafeString(raw.conclusion, fb?.conclusion ?? ''),
+    jsonContent: typeof raw.jsonContent === 'string' ? raw.jsonContent : fb?.jsonContent,
+    mnemonics,
+    sources,
+    lastModified: asSafeString(raw.lastModified, fb?.lastModified ?? 'ahora'),
+    lastStudiedDaysAgo: asFiniteNumber(
+      raw.lastStudiedDaysAgo,
+      fb?.lastStudiedDaysAgo ?? 0,
+      0
+    ),
+    nextReviewStage,
+    pdfStartPage:
+      typeof raw.pdfStartPage === 'number' && Number.isFinite(raw.pdfStartPage)
+        ? raw.pdfStartPage
+        : fb?.pdfStartPage,
+    editorFontSize,
+    versions: Array.isArray(raw.versions) ? (raw.versions as TopicItem['versions']) : fb?.versions,
+  };
+
+  return {
+    ...safeTopic,
+    versions: ensureTopicVersions(safeTopic),
+  };
+}
+
 function matchBaseNormativa(base: NormativaItem, uploaded: NormativaItem): boolean {
-  const normCode = (str: string) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
-  const baseC = normCode(base.code);
-  const upC = normCode(uploaded.code);
-  const upF = normCode(uploaded.fileName || '');
-  const upT = normCode(uploaded.title || '');
+  const normCode = (str: unknown) =>
+    String(str ?? '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  const baseC = normCode(base?.code);
+  const upC = normCode(uploaded?.code);
+  const upF = normCode(uploaded?.fileName);
+  const upT = normCode(uploaded?.title);
 
   // 67/2022
-  if (baseC.includes('672022') || base.id === 'df-67-2022') {
+  if (baseC.includes('672022') || base?.id === 'df-67-2022') {
     return upC.includes('672022') || upF.includes('672022') || upF.includes('df67') || upT.includes('672022');
   }
   // 64/2022
-  if (baseC.includes('642022') || base.id === 'of-64-2022') {
+  if (baseC.includes('642022') || base?.id === 'of-64-2022') {
     return upC.includes('642022') || upF.includes('642022') || upF.includes('df64') || upF.includes('of64') || upT.includes('642022');
   }
   // 72/2021
-  if (baseC.includes('722021') || base.id === 'df-72-2021') {
+  if (baseC.includes('722021') || base?.id === 'df-72-2021') {
     return upC.includes('722021') || upF.includes('722021') || upF.includes('df72') || upT.includes('722021');
   }
   return false;
@@ -237,13 +435,13 @@ function mergeNormativaWithUploaded(
   uploadedNormativas: NormativaItem[],
   specialty: SpecialtyId
 ): NormativaItem[] {
-  const officialOnly = baseNormativa.filter((n) => !n.isUploaded);
+  const officialOnly = baseNormativa.filter((n) => n && !n.isUploaded);
   const consumedUploadedIds = new Set<string>();
 
   // Attach uploaded PDF to base official decree if matched
   const mergedOfficial = officialOnly.map((base) => {
     const matched = uploadedNormativas.find(
-      (up) => !consumedUploadedIds.has(up.id) && matchBaseNormativa(base, up)
+      (up) => up && !consumedUploadedIds.has(up.id) && matchBaseNormativa(base, up)
     );
     if (matched) {
       consumedUploadedIds.add(matched.id);
@@ -260,7 +458,7 @@ function mergeNormativaWithUploaded(
   });
 
   const remainingUploaded = uploadedNormativas
-    .filter((item) => !consumedUploadedIds.has(item.id))
+    .filter((item) => item && !consumedUploadedIds.has(item.id))
     .map((item) => ({
       ...item,
       verified: item.activeBySpecialty?.[specialty] ?? item.verified ?? true,
@@ -269,31 +467,50 @@ function mergeNormativaWithUploaded(
   return [...mergedOfficial, ...remainingUploaded];
 }
 
-function hydrateLoadedState(parsed: Partial<AppState>): AppState {
+function hydrateLoadedState(rawParsed: unknown): AppState {
   const spec: SpecialtyId = 'geografia-historia';
   const fallback = createInitialAppState(spec);
 
-  // If old storage contained another specialty, migrate cleanly to Geografía e Historia
-  if (parsed.tribunal?.specialty && (parsed.tribunal.specialty as string) !== 'geografia-historia') {
+  if (!isPlainRecord(rawParsed)) {
     return fallback;
   }
 
+  const parsed = rawParsed as Partial<AppState>;
+  const parsedTribunal = isPlainRecord(parsed.tribunal)
+    ? (parsed.tribunal as Partial<TribunalConfig>)
+    : {};
+
+  // If old storage contained another specialty, migrate cleanly to Geografía e Historia
+  if (
+    typeof parsedTribunal.specialty === 'string' &&
+    parsedTribunal.specialty !== 'geografia-historia'
+  ) {
+    return fallback;
+  }
+
+  const sanitizedParsedNormativa = Array.isArray(parsed.normativa)
+    ? parsed.normativa
+        .map((item, idx) => sanitizeNormativaItem(item, idx))
+        .filter((item): item is NormativaItem => item !== null)
+    : [];
+
   const uploaded = Array.isArray(parsed.uploadedNormativas)
     ? parsed.uploadedNormativas
-    : Array.isArray(parsed.normativa)
-      ? parsed.normativa.filter((n) => n.isUploaded)
-      : [];
+        .map((item, idx) => sanitizeNormativaItem(item, idx))
+        .filter((item): item is NormativaItem => item !== null)
+    : sanitizedParsedNormativa.filter((n) => n.isUploaded);
 
-  const rawNormativa =
-    Array.isArray(parsed.normativa) && parsed.normativa.length > 0
-      ? parsed.normativa.filter((n) => !n.isUploaded)
-      : fallback.normativa;
+  const rawNormativa = (
+    sanitizedParsedNormativa.length > 0
+      ? sanitizedParsedNormativa.filter((n) => n.isUploaded)
+      : []
+  ).filter((n) => n.isUploaded);
 
   const mergedNormativa = mergeNormativaWithUploaded(
-    rawNormativa.length > 0 ? rawNormativa : fallback.normativa,
+    rawNormativa,
     uploaded,
     spec
-  );
+  ).filter((n) => n.isUploaded);
 
   const validScreen: ScreenId =
     parsed.activeScreen === 1 ||
@@ -310,39 +527,164 @@ function hydrateLoadedState(parsed: Partial<AppState>): AppState {
       ? rawUserName
       : fallback.userName;
 
-  const rawTopics =
-    Array.isArray(parsed.topics) && parsed.topics.length > 0
-      ? parsed.topics
-      : fallback.topics;
+  const fallbackByNumber = new Map(fallback.topics.map((t) => [t.number, t]));
+  const normalizedTopicsRaw = Array.isArray(parsed.topics)
+    ? parsed.topics
+        .map((t, idx) => sanitizeTopicItem(t, idx, fallbackByNumber))
+        .filter((t): t is TopicItem => t !== null)
+    : [];
 
-  const normalizedTopics = rawTopics.map((t) => ({
-    ...t,
-    versions: ensureTopicVersions(t),
-  }));
+  const normalizedTopics =
+    normalizedTopicsRaw.length > 0
+      ? normalizedTopicsRaw
+      : fallback.topics.map((t) => ({ ...t, versions: ensureTopicVersions(t) }));
+
+  const safeTotalTopics = Math.round(
+    asFiniteNumber(parsedTribunal.totalTopics, fallback.tribunal.totalTopics, 1, 200)
+  );
+  const rawBalls = Number(parsedTribunal.ballsDrawn);
+  const safeBallsDrawn: 3 | 4 | 5 =
+    rawBalls === 3 || rawBalls === 4 || rawBalls === 5
+      ? rawBalls
+      : fallback.tribunal.ballsDrawn;
+  const safeTargetTopics = Math.round(
+    asFiniteNumber(
+      parsedTribunal.targetTopics,
+      fallback.tribunal.targetTopics,
+      1,
+      safeTotalTopics
+    )
+  );
+
+  const safeExtractedEpigraphs = Array.isArray(parsedTribunal.extractedEpigraphs)
+    ? parsedTribunal.extractedEpigraphs.filter((ep): ep is string => typeof ep === 'string')
+    : fallback.tribunal.extractedEpigraphs;
+
+  const safeTribunal: TribunalConfig = {
+    specialty: 'geografia-historia',
+    totalTopics: safeTotalTopics,
+    ballsDrawn: safeBallsDrawn,
+    targetTopics: safeTargetTopics,
+    daysUntilExam: Math.round(
+      asFiniteNumber(
+        parsedTribunal.daysUntilExam,
+        fallback.tribunal.daysUntilExam ?? 180,
+        7,
+        1095
+      )
+    ),
+    weeklyStudyHours: Math.round(
+      asFiniteNumber(
+        parsedTribunal.weeklyStudyHours,
+        fallback.tribunal.weeklyStudyHours ?? 20,
+        1,
+        80
+      )
+    ),
+    examTargetDate:
+      typeof parsedTribunal.examTargetDate === 'string'
+        ? parsedTribunal.examTargetDate
+        : undefined,
+    uploadedGuideName:
+      typeof parsedTribunal.uploadedGuideName === 'string'
+        ? parsedTribunal.uploadedGuideName
+        : null,
+    uploadedGuideSize:
+      typeof parsedTribunal.uploadedGuideSize === 'string'
+        ? parsedTribunal.uploadedGuideSize
+        : null,
+    extractedEpigraphs: safeExtractedEpigraphs,
+    extractedTopicsCount:
+      typeof parsedTribunal.extractedTopicsCount === 'number' &&
+      Number.isFinite(parsedTribunal.extractedTopicsCount)
+        ? parsedTribunal.extractedTopicsCount
+        : undefined,
+  };
+
+  const requestedActiveId = typeof parsed.activeTopicId === 'string' ? parsed.activeTopicId : '';
+  const safeActiveTopicId = normalizedTopics.some((t) => t.id === requestedActiveId)
+    ? requestedActiveId
+    : normalizedTopics[0]?.id ?? fallback.activeTopicId;
+
+  const parsedBlank = isPlainRecord(parsed.blankSheet)
+    ? (parsed.blankSheet as Partial<BlankSheetSession>)
+    : {};
+  const blankTopicId =
+    typeof parsedBlank.topicId === 'string' &&
+    normalizedTopics.some((t) => t.id === parsedBlank.topicId)
+      ? parsedBlank.topicId
+      : safeActiveTopicId;
+  const blankTopic = normalizedTopics.find((t) => t.id === blankTopicId) ?? normalizedTopics[0];
+  const safeInitialSeconds = Math.round(
+    asFiniteNumber(parsedBlank.initialSeconds, fallback.blankSheet.initialSeconds, 60, 14400)
+  );
+  const safeRemainingSeconds = Math.round(
+    asFiniteNumber(
+      parsedBlank.remainingSeconds,
+      fallback.blankSheet.remainingSeconds,
+      0,
+      safeInitialSeconds
+    )
+  );
+  const safeBlankFontSize =
+    parsedBlank.editorFontSize === '12px' ||
+    parsedBlank.editorFontSize === '14px' ||
+    parsedBlank.editorFontSize === '16px' ||
+    parsedBlank.editorFontSize === '19px'
+      ? parsedBlank.editorFontSize
+      : fallback.blankSheet.editorFontSize;
+
+  const safeBlankSheet: BlankSheetSession = {
+    topicId: blankTopicId,
+    titleText:
+      typeof parsedBlank.titleText === 'string' && parsedBlank.titleText.trim()
+        ? parsedBlank.titleText
+        : blankTopic
+          ? `Tema ${blankTopic.number}: ${blankTopic.title}`
+          : fallback.blankSheet.titleText,
+    recallText:
+      typeof parsedBlank.recallText === 'string'
+        ? parsedBlank.recallText
+        : fallback.blankSheet.recallText,
+    editorFontSize: safeBlankFontSize,
+    remainingSeconds: safeRemainingSeconds,
+    initialSeconds: safeInitialSeconds,
+    isRunning: false,
+    isComparing: Boolean(parsedBlank.isComparing),
+  };
+
+  const safeCompletedMilestones: Record<string, boolean> = {};
+  if (isPlainRecord(parsed.completedReviewMilestones)) {
+    for (const [k, v] of Object.entries(parsed.completedReviewMilestones)) {
+      safeCompletedMilestones[k] = Boolean(v);
+    }
+  } else {
+    Object.assign(safeCompletedMilestones, fallback.completedReviewMilestones);
+  }
 
   return {
-    ...fallback,
-    ...parsed,
     activeScreen: validScreen,
     userName: sanitizedUserName,
-    dismissedMilestones: Array.isArray(parsed.dismissedMilestones)
-      ? parsed.dismissedMilestones
-      : fallback.dismissedMilestones,
-    tribunal: {
-      ...fallback.tribunal,
-      ...(parsed.tribunal ?? {}),
-      specialty: 'geografia-historia',
-      daysUntilExam: parsed.tribunal?.daysUntilExam ?? fallback.tribunal.daysUntilExam ?? 180,
-      weeklyStudyHours:
-        parsed.tribunal?.weeklyStudyHours ?? fallback.tribunal.weeklyStudyHours ?? 20,
-    },
-    blankSheet: { ...fallback.blankSheet, ...(parsed.blankSheet ?? {}) },
-    uploadedNormativas: uploaded,
+    tribunal: safeTribunal,
     normativa: mergedNormativa,
+    uploadedNormativas: uploaded,
     topics: normalizedTopics,
+    activeTopicId: safeActiveTopicId,
+    blankSheet: safeBlankSheet,
+    reviewSessionsCount: Math.round(
+      asFiniteNumber(parsed.reviewSessionsCount, fallback.reviewSessionsCount, 0)
+    ),
+    streakDays: Math.round(asFiniteNumber(parsed.streakDays, fallback.streakDays, 0)),
+    completedReviewMilestones: safeCompletedMilestones,
+    dismissedMilestones: Array.isArray(parsed.dismissedMilestones)
+      ? parsed.dismissedMilestones.filter((m): m is string => typeof m === 'string')
+      : fallback.dismissedMilestones,
     specialtyTopicsCache: {},
     specialtyNormativaCache: {},
-    lastUpdatedAt: typeof parsed.lastUpdatedAt === 'number' ? parsed.lastUpdatedAt : Date.now(),
+    lastUpdatedAt:
+      typeof parsed.lastUpdatedAt === 'number' && Number.isFinite(parsed.lastUpdatedAt)
+        ? parsed.lastUpdatedAt
+        : Date.now(),
   };
 }
 
@@ -549,10 +891,29 @@ export default function App() {
 
   const handleDeleteNormativa = useCallback((id: string) => {
     setState((prev) => {
+      const target = prev.normativa.find((n) => n.id === id);
       const currentUploaded =
         prev.uploadedNormativas ?? prev.normativa.filter((n) => n.isUploaded);
-      const nextUploaded = currentUploaded.filter((n) => n.id !== id);
-      const nextNormativa = prev.normativa.filter((n) => n.id !== id);
+      const nextUploaded = currentUploaded.filter(
+        (up) => up.id !== id && !(target && matchBaseNormativa(target, up))
+      );
+
+      const isBaseDecree =
+        id === 'df-67-2022' || id === 'of-64-2022' || id === 'df-72-2021';
+
+      const nextNormativa = isBaseDecree
+        ? prev.normativa.map((n) =>
+            n.id === id
+              ? {
+                  ...n,
+                  isUploaded: false,
+                  fileId: undefined,
+                  fileName: undefined,
+                  fileSize: undefined,
+                }
+              : n
+          )
+        : prev.normativa.filter((n) => n.id !== id);
 
       const nextState: AppState = {
         ...prev,
@@ -1099,16 +1460,26 @@ export default function App() {
         const mergedImportedTopics: TopicItem[] = importedTopics.map((imp) => {
           const previous = prevByNumber.get(imp.number);
           if (!previous) {
-            return { ...imp, versions: ensureTopicVersions(imp) };
+            return {
+              ...imp,
+              versions:
+                imp.status === 'pending' && !imp.intro && !imp.body && !imp.conclusion
+                  ? []
+                  : ensureTopicVersions(imp),
+            };
           }
 
           const previousCustomVersions = (previous.versions ?? []).filter(
-            (v) => v.originLabel !== 'Base inicial' && !v.label.includes('Base inicial')
+            (v) => !isBaseVersionOnly(v)
           );
 
           const hasUnsavedCustomDraft =
             previousCustomVersions.length > 0 &&
-            isTopicContentDifferent(previous, previousCustomVersions[previousCustomVersions.length - 1]);
+            !isAutoPlaceholderText(previous) &&
+            isTopicContentDifferent(
+              previous,
+              previousCustomVersions[previousCustomVersions.length - 1]
+            );
 
           const accumulatedVersions = [...previousCustomVersions];
           if (hasUnsavedCustomDraft) {
@@ -1124,6 +1495,17 @@ export default function App() {
                 idPrefix: 'ver-prev',
               })
             );
+          }
+
+          const hasImportedBoxes = Boolean(
+            imp.intro.trim() || imp.body.trim() || imp.conclusion.trim()
+          );
+
+          if (!hasImportedBoxes && imp.status === 'pending') {
+            return {
+              ...imp,
+              versions: accumulatedVersions,
+            };
           }
 
           const jsonBaseVersion = buildTopicVersion({
@@ -1147,7 +1529,13 @@ export default function App() {
         const total = mergedImportedTopics.length;
         const ballsDrawn = prev.tribunal.ballsDrawn || 5;
         const sweet = computeSweetSpot(total, ballsDrawn).sweetTopics;
-        const firstActive = mergedImportedTopics[0];
+        const currentActive = mergedImportedTopics.find(
+          (t) => t.id === prev.activeTopicId || t.number === prev.topics.find((pt) => pt.id === prev.activeTopicId)?.number
+        );
+        const firstActive =
+          currentActive ??
+          mergedImportedTopics.find((t) => t.status === 'ready') ??
+          mergedImportedTopics[0];
 
         const nextState: AppState = {
           ...prev,
@@ -1185,12 +1573,211 @@ export default function App() {
         writeStateToStorage(nextState);
         return nextState;
       });
+
+      const developedCount = importedTopics.filter(
+        (t) => t.status === 'ready' && (t.intro || t.body || t.conclusion)
+      ).length;
       setSyncNotice(
-        `¡Cargados ${importedTopics.length} temas con su título y contenido desde "${fileName}" en toda la aplicación!`
+        developedCount > 0
+          ? `Cargados ${importedTopics.length} temas desde "${fileName}" (${developedCount} con esquema sintetizado en Cajas 1, 2 y 3).`
+          : `Cargados ${importedTopics.length} temas desde "${fileName}" en toda la aplicación.`
       );
     },
     []
   );
+
+  const syncStoredMasterJson = useCallback(
+    async (options?: { silentIfUnchanged?: boolean }): Promise<number> => {
+      const currentGuideName = stateRef.current.tribunal.uploadedGuideName;
+      const isJsonGuide = Boolean(currentGuideName?.toLowerCase().endsWith('.json'));
+
+      let jsonText: string | null = null;
+      let resolvedFileName = currentGuideName || 'temario_geografia_historia_72_temas.json';
+
+      const masterBlob = await getPdfBlob('master-guide');
+      if (
+        masterBlob &&
+        (masterBlob.type === 'application/json' || isJsonGuide)
+      ) {
+        try {
+          const txt = await masterBlob.text();
+          if (txt.trim().startsWith('{') || txt.trim().startsWith('[')) {
+            jsonText = txt;
+          }
+        } catch {
+          // Ignore invalid blob read
+        }
+      }
+
+      if (
+        !jsonText &&
+        isJsonGuide &&
+        currentGuideName &&
+        /temario.?geografia.?historia.?72/i.test(currentGuideName)
+      ) {
+        try {
+          const resp = await fetch('/assets/aistudio/temario_geografia_historia_72_temas_024b18ab.json');
+          if (resp.ok) {
+            jsonText = await resp.text();
+          }
+        } catch {
+          // Ignore network fallback failure
+        }
+      }
+
+      if (!jsonText) return 0;
+
+      const parsedTopics = parseTopicsJsonFile(
+        jsonText,
+        resolvedFileName,
+        'Decreto Foral 67/2022'
+      );
+      if (!parsedTopics || parsedTopics.length === 0) return 0;
+
+      const parsedByNumber = new Map(parsedTopics.map((p) => [p.number, p]));
+      const nowLabel = formatExactTimestamp();
+      let updatedBoxesCount = 0;
+      let anyChanged = false;
+
+      setState((prev) => {
+        const prevByNumber = new Map(prev.topics.map((t) => [t.number, t]));
+
+        const nextTopics: TopicItem[] = parsedTopics.map((imp) => {
+          const existing = prevByNumber.get(imp.number);
+          const hasImpContent = Boolean(
+            imp.intro.trim() || imp.body.trim() || imp.conclusion.trim()
+          );
+
+          if (!existing) {
+            anyChanged = true;
+            if (hasImpContent) updatedBoxesCount += 1;
+            return imp;
+          }
+
+          const customVersions = (existing.versions ?? []).filter(
+            (v) => !isBaseVersionOnly(v)
+          );
+          const hasUserWork =
+            customVersions.length > 0 ||
+            (!isAutoPlaceholderText(existing) &&
+              stripHtmlToPlainText(existing.body).trim().length > 0 &&
+              existing.versions?.some((v) => !isBaseVersionOnly(v)));
+
+          if (hasImpContent) {
+            const alreadySynced =
+              !isTopicContentDifferent(existing, imp) &&
+              existing.status === 'ready' &&
+              existing.title === imp.title;
+
+            if (alreadySynced) {
+              return existing;
+            }
+
+            if (hasUserWork) {
+              return existing;
+            }
+
+            anyChanged = true;
+            updatedBoxesCount += 1;
+
+            const baseJsonVer = buildTopicVersion({
+              versions: customVersions,
+              originLabel: 'Base JSON',
+              displayDetail: resolvedFileName,
+              createdAt: nowLabel,
+              intro: imp.intro,
+              body: imp.body,
+              conclusion: imp.conclusion,
+              mnemonics: imp.mnemonics,
+              idPrefix: 'ver-json',
+            });
+
+            return {
+              ...existing,
+              title: imp.title,
+              block: imp.block,
+              status: 'ready',
+              intro: imp.intro,
+              body: imp.body,
+              conclusion: imp.conclusion,
+              jsonContent: imp.jsonContent,
+              versions: [...customVersions, baseJsonVer],
+              lastModified: 'ahora',
+            };
+          }
+
+          // Tema con esquema vacío []: limpiar textos placeholder si no hay trabajo del usuario
+          if (
+            !hasUserWork &&
+            (stripHtmlToPlainText(existing.intro).trim().length > 0 ||
+              stripHtmlToPlainText(existing.body).trim().length > 0 ||
+              stripHtmlToPlainText(existing.conclusion).trim().length > 0 ||
+              existing.title !== imp.title)
+          ) {
+            anyChanged = true;
+            return {
+              ...existing,
+              title: imp.title,
+              block: imp.block,
+              status: 'pending',
+              intro: '',
+              body: '',
+              conclusion: '',
+              jsonContent: undefined,
+              versions: [],
+              lastModified: 'ahora',
+            };
+          }
+
+          return existing;
+        });
+
+        // Conservar temas extra personalizados creados manualmente fuera del JSON
+        for (const oldTopic of prev.topics) {
+          if (!parsedByNumber.has(oldTopic.number)) {
+            nextTopics.push(oldTopic);
+          }
+        }
+        nextTopics.sort((a, b) => Number(a.number) - Number(b.number));
+
+        if (!anyChanged) return prev;
+
+        const nextTotal = nextTopics.length;
+        const nextState: AppState = {
+          ...prev,
+          topics: nextTopics,
+          tribunal: {
+            ...prev.tribunal,
+            totalTopics: nextTotal,
+            extractedTopicsCount: parsedTopics.length,
+            extractedEpigraphs: parsedTopics
+              .slice(0, 5)
+              .map((t) => `Tema ${t.number}: ${t.title} (${t.block})`),
+          },
+        };
+        stateRef.current = nextState;
+        writeStateToStorage(nextState);
+        return nextState;
+      });
+
+      const developedTotal = parsedTopics.filter(
+        (t) => t.status === 'ready' && (t.intro || t.body || t.conclusion)
+      ).length;
+
+      if (anyChanged || !options?.silentIfUnchanged) {
+        setSyncNotice(
+          `Sincronizados ${developedTotal} temas con esquema desde "${resolvedFileName}" en Cajas 1, 2 y 3.`
+        );
+      }
+
+      return updatedBoxesCount > 0 ? updatedBoxesCount : developedTotal;
+    },
+    []
+  );
+
+  useEffect(() => {
+    void syncStoredMasterJson({ silentIfUnchanged: true });
+  }, [syncStoredMasterJson]);
 
   const activeTopic =
     state.topics.find((t) => t.id === state.activeTopicId) ?? state.topics[0];
@@ -1222,7 +1809,7 @@ export default function App() {
         onImportJson={handleImportJson}
       />
 
-      <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-5 pb-16 space-y-4">
+      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-10 md:pb-16 space-y-4">
         {syncNotice && (
           <div className="no-print bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
             <span>{syncNotice}</span>
@@ -1259,6 +1846,7 @@ export default function App() {
             onUpdateTribunal={handleUpdateTribunal}
             onApplyExtractedSyllabus={handleApplyExtractedSyllabus}
             onLoadTopicsFromJson={handleLoadTopicsFromJson}
+            onSyncStoredJson={() => syncStoredMasterJson({ silentIfUnchanged: false })}
             onUploadLegislationFiles={handleUploadLegislationFiles}
             onDeleteNormativa={handleDeleteNormativa}
             onToggleNormativa={handleToggleNormativa}
@@ -1306,9 +1894,9 @@ export default function App() {
           />
         )}
 
-        {state.activeScreen === 4 && activeTopic && (
+        {state.activeScreen === 4 && (activeTopic ?? state.topics[0]) && (
           <ScreenWorkspace
-            topic={activeTopic}
+            topic={activeTopic ?? state.topics[0]}
             allTopics={state.topics}
             specialty={state.tribunal.specialty}
             normativa={state.normativa}

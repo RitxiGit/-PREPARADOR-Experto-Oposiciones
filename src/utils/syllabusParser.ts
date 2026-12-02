@@ -476,6 +476,261 @@ export async function parseUploadedLegislationFile(file: File): Promise<ParsedLe
   ];
 }
 
+interface EsquemaEntry {
+  apartadoTitle: string;
+  subTitle: string;
+  conceptos: string[];
+}
+
+function escapeHtmlSafe(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function normalizeMatchText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function formatConceptoAsBulletHtml(concepto: string): string {
+  const clean = concepto.trim();
+  if (!clean) return '';
+
+  // Find colon outside nested parentheses
+  let depth = 0;
+  let colonIdx = -1;
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
+    if (ch === '(' || ch === '[') depth += 1;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth -= 1;
+    else if (ch === ':' && depth === 0 && i > 0 && i <= 95) {
+      colonIdx = i;
+      break;
+    }
+  }
+
+  if (colonIdx > 0) {
+    const lead = clean.slice(0, colonIdx + 1).trim();
+    const rest = clean.slice(colonIdx + 1).trim();
+    if (rest) {
+      return `<li><strong>${escapeHtmlSafe(lead)}</strong> ${escapeHtmlSafe(rest)}</li>`;
+    }
+    return `<li><strong>${escapeHtmlSafe(lead)}</strong></li>`;
+  }
+
+  const parenMatch = clean.match(/^([^,(]{3,60})(\s*[\(,].*)$/);
+  if (parenMatch) {
+    return `<li><strong>${escapeHtmlSafe(parenMatch[1].trim())}</strong>${escapeHtmlSafe(parenMatch[2])}</li>`;
+  }
+
+  const words = clean.split(/\s+/);
+  if (words.length > 4) {
+    const head = words.slice(0, 4).join(' ');
+    const tail = words.slice(4).join(' ');
+    return `<li><strong>${escapeHtmlSafe(head)}</strong> ${escapeHtmlSafe(tail)}</li>`;
+  }
+
+  return `<li><strong>${escapeHtmlSafe(clean)}</strong></li>`;
+}
+
+function renderEsquemaEntriesToHtml(entries: EsquemaEntry[]): string {
+  if (entries.length === 0) return '';
+  return entries
+    .map((entry) => {
+      const subStartsWithNumber = /^\d+(?:\.\d+)*\.?\s+/.test(entry.subTitle.trim());
+      const heading =
+        entry.apartadoTitle && !subStartsWithNumber && entry.subTitle !== entry.apartadoTitle
+          ? `${entry.apartadoTitle}: ${entry.subTitle}`
+          : entry.subTitle || entry.apartadoTitle;
+      const bullets = entry.conceptos
+        .map(formatConceptoAsBulletHtml)
+        .filter(Boolean)
+        .join('');
+      if (!bullets) return '';
+      return `<h3>${escapeHtmlSafe(heading)}</h3><ul>${bullets}</ul>`;
+    })
+    .filter(Boolean)
+    .join('');
+}
+
+function classifyEsquemaEntryTargetBox(entry: EsquemaEntry): 1 | 2 | 3 {
+  const subNorm = normalizeMatchText(entry.subTitle);
+  const aptNorm = normalizeMatchText(entry.apartadoTitle);
+  const combinedNorm = `${aptNorm} ${subNorm}`;
+
+  // 1. Caja 3 fuerte: didáctica, TIC, interacción humana/condicionante, políticas de gestión, ecologismo, conferencias, educación y protección
+  const hasCaja3Cue =
+    /(didactica|recursos didacticos|nuevas tecnologias|\btic\b|ecologismo|politicas ambient|conferencias internacionales|educacion y proteccion|instrumentos de proteccion|condicionante de la accion humana|adaptacion del ser humano|alteraciones del tiempo|interaccion entre el relieve|dinamica de sistemas|aplicaciones|problematica actual|impacto humano)/.test(
+      combinedNorm
+    );
+  if (hasCaja3Cue) return 3;
+
+  // 2. Caja 1 fuerte: fundamentos, definiciones, origen, evolución histórica, estructura/procesos iniciales, fuentes, ecosistemas base
+  const hasCaja1SubCue =
+    /(concepto|etimolog|espacio geografico|fuentes de informacion|evolucion del saber|nacimiento de la geografia|principios metodologic|observacion directa|observacion indirecta|estructura terrestre|procesos geologicos|historia geologica|estudio del tiempo|factores que determinan|ecosistemas y la ecologia|medio natural y medio humanizado|fundamento|definicion|origen|marco teorico|antecedentes)/.test(
+      subNorm
+    );
+  if (hasCaja1SubCue) return 1;
+
+  // 3. Caja 2: desarrollo central, paradigmas, técnicas, tipologías, modelos, clasificaciones, bioclimas, problemas ambientales
+  const hasCaja2Cue =
+    /(paradigma|pensamiento geografico|siglo xxi|tecnicas|cartograf|fotografia aerea|teledeteccion|\bsig\b|formaciones|sumergidas|emergidas|modelado|unidades estructurales|morfoestructurales|tipologia|medios geograficos|unidades biogeograficas|circulacion general|elementos climaticos|tipos de clima|koppen|zonas bioclimaticas|bioclimas|cambio climatico|problemas medioambientales|sobreexplotacion|impacto ambiental|contaminacion)/.test(
+      combinedNorm
+    );
+  if (hasCaja2Cue) return 2;
+
+  // 4. Respaldo por numeración de apartado
+  if (/^1\./.test(aptNorm)) return 1;
+  if (/^(?:[456789]|1\d)\./.test(aptNorm) && /(politica|educacion|didactica|accion humana|impacto|aplicacion|conclusion)/.test(combinedNorm)) {
+    return 3;
+  }
+  return 2;
+}
+
+function distributeEsquemaIntoThreeBoxes(rawEsquema: unknown[]): {
+  hasContent: boolean;
+  introHtml: string;
+  bodyHtml: string;
+  conclusionHtml: string;
+} {
+  const entries: EsquemaEntry[] = [];
+
+  for (const rawApt of rawEsquema) {
+    if (!rawApt || typeof rawApt !== 'object') continue;
+    const aptObj = rawApt as Record<string, unknown>;
+    const apartadoTitle = String(
+      aptObj.apartado ?? aptObj.titulo ?? aptObj.title ?? ''
+    ).trim();
+
+    const subList = Array.isArray(aptObj.subapartados) ? aptObj.subapartados : [];
+    if (subList.length > 0) {
+      for (const rawSub of subList) {
+        if (!rawSub || typeof rawSub !== 'object') continue;
+        const subObj = rawSub as Record<string, unknown>;
+        const subTitle = String(
+          subObj.titulo ?? subObj.title ?? subObj.nombre ?? apartadoTitle
+        ).trim();
+        const conceptos = Array.isArray(subObj.conceptos_clave)
+          ? subObj.conceptos_clave
+              .map((c) => (typeof c === 'string' ? c.trim() : ''))
+              .filter(Boolean)
+          : [];
+        if (conceptos.length > 0) {
+          entries.push({ apartadoTitle, subTitle, conceptos });
+        }
+      }
+    } else if (Array.isArray(aptObj.conceptos_clave)) {
+      const conceptos = aptObj.conceptos_clave
+        .map((c) => (typeof c === 'string' ? c.trim() : ''))
+        .filter(Boolean);
+      if (conceptos.length > 0) {
+        entries.push({
+          apartadoTitle,
+          subTitle: apartadoTitle || 'Conceptos clave',
+          conceptos,
+        });
+      }
+    }
+  }
+
+  if (entries.length === 0) {
+    return {
+      hasContent: false,
+      introHtml: '',
+      bodyHtml: '',
+      conclusionHtml: '',
+    };
+  }
+
+  const box1: EsquemaEntry[] = [];
+  const box2: EsquemaEntry[] = [];
+  const box3: EsquemaEntry[] = [];
+
+  for (const entry of entries) {
+    const target = classifyEsquemaEntryTargetBox(entry);
+    if (target === 1) box1.push(entry);
+    else if (target === 3) box3.push(entry);
+    else box2.push(entry);
+  }
+
+  // Rebalancear si alguna caja quedara vacía (regla: no dejar ninguna vacía)
+  if (entries.length >= 3) {
+    if (box1.length === 0) {
+      if (box2.length > 1) {
+        box1.push(box2.shift()!);
+      } else if (box3.length > 1) {
+        box1.push(box3.shift()!);
+      }
+    }
+    if (box3.length === 0) {
+      if (box2.length > 1) {
+        box3.push(box2.pop()!);
+      } else if (box1.length > 1) {
+        box3.push(box1.pop()!);
+      }
+    }
+    if (box2.length === 0) {
+      if (box1.length > 1) {
+        box2.push(box1.pop()!);
+      } else if (box3.length > 1) {
+        box2.push(box3.shift()!);
+      }
+    }
+  } else {
+    // 1 o 2 subapartados: repartir los conceptos clave equitativamente entre las 3 cajas
+    const allConceptPairs = entries.flatMap((e) =>
+      e.conceptos.map((c) => ({
+        apartadoTitle: e.apartadoTitle,
+        subTitle: e.subTitle,
+        concepto: c,
+      }))
+    );
+
+    if (allConceptPairs.length >= 3) {
+      const b1Count = Math.max(1, Math.floor(allConceptPairs.length / 3));
+      const b2Count = Math.max(1, Math.ceil((allConceptPairs.length - b1Count) / 2));
+
+      const buildSliceEntries = (
+        slice: typeof allConceptPairs
+      ): EsquemaEntry[] => {
+        const grouped = new Map<string, EsquemaEntry>();
+        for (const item of slice) {
+          const k = `${item.apartadoTitle}||${item.subTitle}`;
+          const existing = grouped.get(k);
+          if (existing) existing.conceptos.push(item.concepto);
+          else {
+            grouped.set(k, {
+              apartadoTitle: item.apartadoTitle,
+              subTitle: item.subTitle,
+              conceptos: [item.concepto],
+            });
+          }
+        }
+        return Array.from(grouped.values());
+      };
+
+      box1.length = 0;
+      box2.length = 0;
+      box3.length = 0;
+      box1.push(...buildSliceEntries(allConceptPairs.slice(0, b1Count)));
+      box2.push(...buildSliceEntries(allConceptPairs.slice(b1Count, b1Count + b2Count)));
+      box3.push(...buildSliceEntries(allConceptPairs.slice(b1Count + b2Count)));
+    }
+  }
+
+  return {
+    hasContent: true,
+    introHtml: renderEsquemaEntriesToHtml(box1),
+    bodyHtml: renderEsquemaEntriesToHtml(box2),
+    conclusionHtml: renderEsquemaEntriesToHtml(box3),
+  };
+}
+
 export function parseTopicsJsonFile(
   rawText: string,
   fileName: string,
@@ -484,7 +739,6 @@ export function parseTopicsJsonFile(
   try {
     const parsed: unknown = JSON.parse(rawText);
     let rawArray: unknown[] = [];
-    let specialtyTitle = 'Geografía e Historia';
 
     if (Array.isArray(parsed)) {
       rawArray = parsed;
@@ -492,13 +746,7 @@ export function parseTopicsJsonFile(
       const root = parsed as Record<string, unknown>;
       if (Array.isArray(root.contenido)) {
         rawArray = root.contenido;
-        specialtyTitle = String(
-          root.titulo ?? root.especialidad ?? root.titulo_especialidad ?? root.specialty ?? 'Geografía e Historia'
-        ).trim();
       } else {
-        specialtyTitle = String(
-          root.especialidad ?? root.titulo_especialidad ?? root.specialty ?? 'Geografía e Historia'
-        ).trim();
         if (Array.isArray(root.temas)) rawArray = root.temas;
         else if (Array.isArray(root.topics)) rawArray = root.topics;
         else if (Array.isArray(root.temario)) rawArray = root.temario;
@@ -530,23 +778,50 @@ export function parseTopicsJsonFile(
       seenNumbers.add(num);
 
       const block = inferGeografiaHistoriaBlock(num, title, obj.bloque ?? obj.block, totalCount);
-      const contenido = String(obj.contenido ?? obj.body ?? obj.desarrollo ?? obj.content ?? '').trim();
+      const hasEsquemaField = Array.isArray(obj.esquema);
 
-      const intro = String(
-        obj.intro ??
-          obj.introduccion ??
-          `El estudio de "${title}" constituye un eje curricular esencial en Geografía e Historia (Secundaria) conforme al Decreto Foral 67/2022 de Navarra.`
-      );
-      const body =
-        contenido ||
-        String(
-          obj.body ?? obj.desarrollo ?? `Desarrollo científico y base de conocimiento de "${title}".`
+      let intro = '';
+      let body = '';
+      let conclusion = '';
+      let status: TopicItem['status'] = 'pending';
+      let jsonContent: string | undefined;
+
+      if (hasEsquemaField) {
+        const distributed = distributeEsquemaIntoThreeBoxes(obj.esquema as unknown[]);
+        if (distributed.hasContent) {
+          intro = distributed.introHtml;
+          body = distributed.bodyHtml;
+          conclusion = distributed.conclusionHtml;
+          status = 'ready';
+          jsonContent = body || undefined;
+        } else {
+          // Tema con esquema vacío []: mantener título sin inventar contenido
+          intro = '';
+          body = '';
+          conclusion = '';
+          status = 'pending';
+          jsonContent = undefined;
+        }
+      } else {
+        const contenido = String(obj.contenido ?? obj.body ?? obj.desarrollo ?? obj.content ?? '').trim();
+        intro = String(
+          obj.intro ??
+            obj.introduccion ??
+            `El estudio de "${title}" constituye un eje curricular esencial en Geografía e Historia (Secundaria) conforme al Decreto Foral 67/2022 de Navarra.`
         );
-      const conclusion = String(
-        obj.conclusion ??
-          obj.cierre ??
-          `Conclusión y Situación de Aprendizaje en el aula de Navarra para "${title}" (${defaultNormativaCode}, DUA DF 72/2021).`
-      );
+        body =
+          contenido ||
+          String(
+            obj.body ?? obj.desarrollo ?? `Desarrollo científico y base de conocimiento de "${title}".`
+          );
+        conclusion = String(
+          obj.conclusion ??
+            obj.cierre ??
+            `Conclusión y Situación de Aprendizaje en el aula de Navarra para "${title}" (${defaultNormativaCode}, DUA DF 72/2021).`
+        );
+        status = contenido.length > 150 ? 'ready' : contenido.length > 0 ? 'drafting' : 'pending';
+        jsonContent = contenido || undefined;
+      }
 
       const rawMnemonics = Array.isArray(obj.mnemonics)
         ? obj.mnemonics
@@ -568,15 +843,33 @@ export function parseTopicsJsonFile(
         explicitSynergyIds.add(id);
       }
 
+      const versions =
+        status === 'pending' && hasEsquemaField
+          ? []
+          : [
+              {
+                id: `ver-json-${Date.now()}-${idx}`,
+                versionNumber: 1,
+                originLabel: 'Base JSON',
+                label: `v1 · Base JSON (${fileName})`,
+                createdAt: nowLabel,
+                intro,
+                body,
+                conclusion,
+                mnemonics: mnemonics.map((m) => ({ ...m })),
+              },
+            ];
+
       converted.push({
         id,
         number: num,
         title,
         block,
-        status: contenido.length > 150 ? 'ready' : contenido.length > 0 ? 'drafting' : 'pending',
+        status,
         synergyWith: typeof obj.synergyWith === 'string' ? obj.synergyWith : null,
         synergyLabel: typeof obj.synergyLabel === 'string' ? obj.synergyLabel : null,
-        isNavarraSpecific: Boolean(obj.isNavarraSpecific) || /navarr|fuero/i.test(`${title} ${contenido}`),
+        isNavarraSpecific:
+          Boolean(obj.isNavarraSpecific) || /navarr|fuero/i.test(`${title} ${body}`),
         tanda: idx < 7 ? 1 : idx < 14 ? 2 : idx < 21 ? 3 : 4,
         selected: obj.selected !== undefined ? Boolean(obj.selected) : false,
         normativaCode: String(obj.normativaCode ?? obj.normativa ?? defaultNormativaCode),
@@ -589,20 +882,8 @@ export function parseTopicsJsonFile(
         intro,
         body,
         conclusion,
-        jsonContent: contenido || undefined,
-        versions: [
-          {
-            id: `ver-json-${Date.now()}-${idx}`,
-            versionNumber: 1,
-            originLabel: 'Base JSON',
-            label: `v1 · Base JSON (${fileName})`,
-            createdAt: nowLabel,
-            intro,
-            body,
-            conclusion,
-            mnemonics: mnemonics.map((m) => ({ ...m })),
-          },
-        ],
+        jsonContent,
+        versions,
         mnemonics,
         sources: [
           {

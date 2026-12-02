@@ -23,7 +23,68 @@
     />
   </head>
   <body class="bg-[#FAF9F6] text-[#1E293B] antialiased selection:bg-[#EEF2FF] selection:text-[#1E3A8A]">
-    <div id="root"></div>
+    <div id="root">
+      <div
+        data-boot-loader="1"
+        style="min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:'Plus Jakarta Sans',system-ui,sans-serif;color:#1E293B;background:#FAF9F6;"
+      >
+        <div style="text-align:center;max-width:420px;width:100%;">
+          <div style="font-size:15px;font-weight:700;margin-bottom:6px;">
+            Cargando OpoNavarra Studio...
+          </div>
+          <div id="boot-loader-sub" style="font-size:12px;color:#64748B;">
+            Preparando tu cuaderno estratégico de Geografía e Historia
+          </div>
+          <div id="boot-watchdog-actions" style="display:none;margin-top:16px;gap:8px;justify-content:center;flex-wrap:wrap;"></div>
+        </div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (!root) return;
+          var loader = root.querySelector('[data-boot-loader="1"]');
+          var actions = document.getElementById('boot-watchdog-actions');
+          var sub = document.getElementById('boot-loader-sub');
+          if (!loader || !actions || !sub) return;
+
+          sub.textContent = 'La aplicación está tardando más de lo habitual en arrancar.';
+          actions.style.display = 'flex';
+
+          var reloadBtn = document.createElement('button');
+          reloadBtn.type = 'button';
+          reloadBtn.textContent = 'Recargar página';
+          reloadBtn.style.cssText = 'padding:8px 14px;border-radius:8px;background:#1E3A8A;color:#fff;border:none;font-size:12px;font-weight:600;cursor:pointer;';
+          reloadBtn.addEventListener('click', function () {
+            window.location.reload();
+          });
+
+          var resetBtn = document.createElement('button');
+          resetBtn.type = 'button';
+          resetBtn.textContent = 'Limpiar datos locales y recargar';
+          resetBtn.style.cssText = 'padding:8px 14px;border-radius:8px;background:#fff;color:#b91c1c;border:1px solid #fecaca;font-size:12px;font-weight:600;cursor:pointer;';
+          resetBtn.addEventListener('click', function () {
+            try {
+              var toRemove = [];
+              for (var i = 0; i < window.localStorage.length; i += 1) {
+                var k = window.localStorage.key(i);
+                if (k && /^oponavarra/i.test(k)) toRemove.push(k);
+              }
+              for (var j = 0; j < toRemove.length; j += 1) {
+                window.localStorage.removeItem(toRemove[j]);
+              }
+            } catch (e) {
+              // ignore
+            }
+            window.location.reload();
+          });
+
+          actions.appendChild(reloadBtn);
+          actions.appendChild(resetBtn);
+        }, 8000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

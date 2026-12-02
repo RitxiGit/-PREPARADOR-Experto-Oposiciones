@@ -11,9 +11,12 @@ export function calculateAtLeastOneProbability(
   studiedTopics: number,
   ballsDrawn: number
 ): number {
-  const N = Math.max(1, Math.floor(totalTopics));
-  const K = Math.max(0, Math.min(N, Math.floor(studiedTopics)));
-  const b = Math.max(1, Math.min(N, Math.floor(ballsDrawn)));
+  const safeTotal = Number.isFinite(totalTopics) ? totalTopics : 72;
+  const safeStudied = Number.isFinite(studiedTopics) ? studiedTopics : 0;
+  const safeBalls = Number.isFinite(ballsDrawn) ? ballsDrawn : 5;
+  const N = Math.max(1, Math.floor(safeTotal));
+  const K = Math.max(0, Math.min(N, Math.floor(safeStudied)));
+  const b = Math.max(1, Math.min(N, Math.floor(safeBalls)));
 
   if (K === 0) return 0;
   if (K > N - b) return 100;
@@ -36,8 +39,8 @@ export function computeSweetSpot(totalTopics: number, ballsDrawn: number): {
   sweetProbability: number;
   extraGainText: string;
 } {
-  const N = Math.max(10, Math.floor(totalTopics));
-  const b = Math.max(1, Math.min(N, Math.floor(ballsDrawn)));
+  const N = Math.max(10, Math.floor(Number.isFinite(totalTopics) ? totalTopics : 72));
+  const b = Math.max(1, Math.min(N, Math.floor(Number.isFinite(ballsDrawn) ? ballsDrawn : 5)));
 
   let sweetTopics = Math.round(N * 0.39);
   for (let k = 1; k <= N; k++) {
@@ -73,8 +76,8 @@ export function buildProbabilityCurveRows(
   ballsDrawn: number,
   targetTopics: number
 ): ProbabilityRow[] {
-  const N = Math.max(10, Math.floor(totalTopics));
-  const clampedTarget = Math.max(5, Math.min(N, Math.floor(targetTopics)));
+  const N = Math.max(10, Math.floor(Number.isFinite(totalTopics) ? totalTopics : 72));
+  const clampedTarget = Math.max(5, Math.min(N, Math.floor(Number.isFinite(targetTopics) ? targetTopics : 28)));
 
   const low = Math.max(5, Math.round(clampedTarget * 0.54));
   const mid = Math.max(low + 2, Math.round(clampedTarget * 0.78));
@@ -109,7 +112,7 @@ export function buildProbabilityCurveRows(
 }
 
 function stripTagsForCounting(text: string): string {
-  if (!text) return '';
+  if (typeof text !== 'string' || !text) return '';
   return text
     .replace(/<\/(p|div|h1|h2|h3|li)>/gi, ' ')
     .replace(/<br\s*\/?>/gi, ' ')
@@ -118,6 +121,7 @@ function stripTagsForCounting(text: string): string {
 }
 
 export function countWords(text: string): number {
+  if (typeof text !== 'string' || !text) return 0;
   const cleaned = stripTagsForCounting(text).trim();
   if (!cleaned) return 0;
   return cleaned.split(/\s+/).length;
@@ -138,7 +142,7 @@ const STOPWORDS = new Set([
 
 export function evaluateRecallLocally(recallText: string, masterText: string): LocalRecallEvaluation {
   const normalize = (str: string) =>
-    stripTagsForCounting(str)
+    stripTagsForCounting(typeof str === 'string' ? str : '')
       .toLowerCase()
       .normalize('NFD')
       .replace(/[\u0300-\u036f]/g, '')

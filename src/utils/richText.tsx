@@ -6,12 +6,18 @@ import {
   Italic,
   List,
   ListOrdered,
+  Loader2,
+  Mic,
+  MicOff,
   Redo2,
   Save,
+  Sparkles,
   Type,
   Underline,
   Undo2,
+  Volume2,
 } from 'lucide-react';
+import type { DictationMode } from './voiceEngine';
 
 const ALLOWED_FONT_SIZES = new Set(['12px', '14px', '16px', '19px']);
 
@@ -25,11 +31,12 @@ const FONT_SIZE_OPTIONS: Array<{ value: FontSizeOption; label: string }> = [
 ];
 
 function looksLikeHtml(value: string): boolean {
+  if (typeof value !== 'string') return false;
   return /<\/?(p|div|br|b|strong|i|em|u|h1|h2|h3|ul|ol|li|span)\b/i.test(value);
 }
 
 export function stripHtmlToPlainText(value: string): string {
-  if (!value) return '';
+  if (typeof value !== 'string' || !value) return '';
   if (!looksLikeHtml(value)) return value;
 
   if (typeof DOMParser === 'undefined') {
@@ -40,47 +47,55 @@ export function stripHtmlToPlainText(value: string): string {
       .trim();
   }
 
-  const doc = new DOMParser().parseFromString(value, 'text/html');
-  const lines: string[] = [];
+  try {
+    const doc = new DOMParser().parseFromString(value, 'text/html');
+    const lines: string[] = [];
 
-  const walk = (node: Node) => {
-    if (node.nodeType === Node.TEXT_NODE) {
-      lines.push(node.textContent ?? '');
-      return;
-    }
-    if (node.nodeType !== Node.ELEMENT_NODE) return;
-    const el = node as HTMLElement;
-    const tag = el.tagName.toUpperCase();
+    const walk = (node: Node) => {
+      if (node.nodeType === Node.TEXT_NODE) {
+        lines.push(node.textContent ?? '');
+        return;
+      }
+      if (node.nodeType !== Node.ELEMENT_NODE) return;
+      const el = node as HTMLElement;
+      const tag = el.tagName.toUpperCase();
 
-    if (tag === 'BR') {
-      lines.push('\n');
-      return;
-    }
+      if (tag === 'BR') {
+        lines.push('\n');
+        return;
+      }
 
-    const isBlock =
-      tag === 'P' ||
-      tag === 'DIV' ||
-      tag === 'H1' ||
-      tag === 'H2' ||
-      tag === 'H3' ||
-      tag === 'LI';
+      const isBlock =
+        tag === 'P' ||
+        tag === 'DIV' ||
+        tag === 'H1' ||
+        tag === 'H2' ||
+        tag === 'H3' ||
+        tag === 'LI';
 
-    if (tag === 'LI') {
-      lines.push('- ');
-    }
+      if (tag === 'LI') {
+        lines.push('- ');
+      }
 
-    el.childNodes.forEach(walk);
+      el.childNodes.forEach(walk);
 
-    if (isBlock) {
-      lines.push('\n');
-    }
-  };
+      if (isBlock) {
+        lines.push('\n');
+      }
+    };
 
-  doc.body.childNodes.forEach(walk);
-  return lines
-    .join('')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+    doc.body.childNodes.forEach(walk);
+    return lines
+      .join('')
+      .replace(/\n{3,}/g, '\n\n')
+      .trim();
+  } catch {
+    return value
+      .replace(/<\/(p|div|h1|h2|h3|li)>/gi, '\n')
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .trim();
+  }
 }
 
 function buildElementFromPlainText(doc: Document, text: string): DocumentFragment {
@@ -138,7 +153,7 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   } else if (targetTag === 'ol') {
     cleanEl.className = 'list-decimal pl-5 my-1 space-y-0.5';
   } else if (targetTag === 'span') {
-    const rawSize = sourceEl.style.fontSize;
+    const rawSize = sourceEl.style?.fontSize;
     if (ALLOWED_FONT_SIZES.has(rawSize)) {
       cleanEl.style.fontSize = rawSize;
     }
@@ -160,7 +175,7 @@ function populateSafeContainer(container: HTMLElement, value: string) {
     container.removeChild(container.firstChild);
   }
 
-  if (!value) {
+  if (typeof value !== 'string' || !value) {
     const p = doc.createElement('p');
     p.appendChild(doc.createElement('br'));
     container.appendChild(p);
@@ -172,21 +187,29 @@ function populateSafeContainer(container: HTMLElement, value: string) {
     return;
   }
 
-  const parsed = new DOMParser().parseFromString(value, 'text/html');
-  parsed.body.childNodes.forEach((node) => {
-    const clean = sanitizeNode(node, doc);
-    if (clean) container.appendChild(clean);
-  });
+  try {
+    const parsed = new DOMParser().parseFromString(value, 'text/html');
+    parsed.body.childNodes.forEach((node) => {
+      const clean = sanitizeNode(node, doc);
+      if (clean) container.appendChild(clean);
+    });
+  } catch {
+    container.appendChild(buildElementFromPlainText(doc, stripHtmlToPlainText(value)));
+  }
 }
 
 function serializeSafeHtml(container: HTMLElement): string {
-  const tempDoc = document.implementation.createHTMLDocument('');
-  const wrapper = tempDoc.createElement('div');
-  container.childNodes.forEach((node) => {
-    const clean = sanitizeNode(node, tempDoc);
-    if (clean) wrapper.appendChild(clean);
-  });
-  return wrapper.innerHTML;
+  try {
+    const tempDoc = document.implementation.createHTMLDocument('');
+    const wrapper = tempDoc.createElement('div');
+    container.childNodes.forEach((node) => {
+      const clean = sanitizeNode(node, tempDoc);
+      if (clean) wrapper.appendChild(clean);
+    });
+    return wrapper.innerHTML;
+  } catch {
+    return container.textContent ?? '';
+  }
 }
 
 /**
@@ -196,13 +219,18 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
   value,
   className = '',
 }) => {
-  if (!value) return null;
+  if (typeof value !== 'string' || !value) return null;
 
   if (!looksLikeHtml(value) || typeof DOMParser === 'undefined') {
     return <div className={`whitespace-pre-line ${className}`}>{value}</div>;
   }
 
-  const parsed = new DOMParser().parseFromString(value, 'text/html');
+  let parsedBody: HTMLElement | null = null;
+  try {
+    parsedBody = new DOMParser().parseFromString(value, 'text/html').body;
+  } catch {
+    return <div className={`whitespace-pre-line ${className}`}>{stripHtmlToPlainText(value)}</div>;
+  }
 
   const renderNode = (node: Node, key: string): React.ReactNode => {
     if (node.nodeType === Node.TEXT_NODE) {
@@ -247,7 +275,7 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
     }
     if (tag === 'LI') return <li key={key}>{children}</li>;
     if (tag === 'SPAN' || tag === 'FONT') {
-      const size = ALLOWED_FONT_SIZES.has(el.style.fontSize) ? el.style.fontSize : undefined;
+      const size = el.style && ALLOWED_FONT_SIZES.has(el.style.fontSize) ? el.style.fontSize : undefined;
       return (
         <span key={key} style={size ? { fontSize: size } : undefined}>
           {children}
@@ -263,12 +291,26 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
 
   return (
     <div className={className}>
-      {Array.from(parsed.body.childNodes).map((node, idx) =>
+      {Array.from(parsedBody.childNodes).map((node, idx) =>
         renderNode(node, `rt-${idx}`)
       )}
     </div>
   );
 };
+
+export interface EditorVoiceProps {
+  isListeningHere?: boolean;
+  isPolishingHere?: boolean;
+  isReadingHere?: boolean;
+  dictationMode?: DictationMode;
+  liveTranscript?: string;
+  onChangeDictationMode?: (mode: DictationMode) => void;
+  onToggleDictation?: () => void;
+  onReadBoxAloud?: () => void;
+  onFocusBox?: () => void;
+  speechSupported?: boolean;
+  ttsSupported?: boolean;
+}
 
 interface RichTextEditorProps {
   id: string;
@@ -280,6 +322,7 @@ interface RichTextEditorProps {
   accentColor?: 'blue' | 'salvia';
   baseFontSize?: FontSizeOption;
   onBaseFontSizeChange?: (size: FontSizeOption) => void;
+  voice?: EditorVoiceProps;
 }
 
 export const RichTextEditor: React.FC<RichTextEditorProps> = ({
@@ -292,6 +335,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   accentColor = 'blue',
   baseFontSize = '14px',
   onBaseFontSizeChange,
+  voice,
 }) => {
   const editorRef = useRef<HTMLDivElement>(null);
   const lastSerializedRef = useRef<string>(value);
@@ -560,6 +604,98 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
               ))}
             </select>
           </label>
+
+          {voice && (
+            <>
+              <div className="h-4 w-px bg-slate-300 mx-0.5" />
+
+              <button
+                type="button"
+                disabled={voice.isPolishingHere}
+                onClick={() => voice.onToggleDictation?.()}
+                title={
+                  voice.speechSupported === false
+                    ? 'Dictado por voz no disponible en este navegador'
+                    : voice.isListeningHere
+                      ? 'Detener dictado por voz'
+                      : 'Dictar por voz en español (es-ES)'
+                }
+                className={`min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer disabled:opacity-60 ${
+                  voice.isListeningHere
+                    ? 'bg-red-600 text-white border-red-700 shadow-xs'
+                    : voice.isPolishingHere
+                      ? 'bg-slateBlueLight text-slateBlue border-slateBlue/30'
+                      : 'bg-white text-ink border-slate-300 hover:bg-slateBlueLight hover:text-slateBlue hover:border-slateBlue/30'
+                }`}
+              >
+                {voice.isPolishingHere ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : voice.isListeningHere ? (
+                  <span className="w-2 h-2 rounded-full bg-white animate-pulse shrink-0" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                )}
+                <span>
+                  {voice.isPolishingHere
+                    ? 'Redactando IA...'
+                    : voice.isListeningHere
+                      ? 'Detener voz'
+                      : 'Dictar por voz'}
+                </span>
+              </button>
+
+              {voice.onChangeDictationMode && (
+                <div
+                  className="inline-flex items-center bg-white rounded border border-slate-300 p-0.5 text-[10px]"
+                  role="group"
+                  aria-label="Modo de dictado"
+                >
+                  <button
+                    type="button"
+                    onClick={() => voice.onChangeDictationMode?.('direct')}
+                    title="Insertar exactamente lo que dictas al final del texto"
+                    className={`px-1.5 py-0.5 rounded font-semibold transition-colors cursor-pointer ${
+                      voice.dictationMode === 'direct'
+                        ? 'bg-slateBlue text-white'
+                        : 'text-inkMuted hover:text-ink'
+                    }`}
+                  >
+                    Directo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => voice.onChangeDictationMode?.('ai')}
+                    title="Al detener, Gemini pule puntuación, elimina muletillas y redacta en prosa académica"
+                    className={`px-1.5 py-0.5 rounded font-semibold inline-flex items-center gap-0.5 transition-colors cursor-pointer ${
+                      voice.dictationMode === 'ai'
+                        ? 'bg-slateBlue text-white'
+                        : 'text-inkMuted hover:text-ink'
+                    }`}
+                  >
+                    <Sparkles className="w-2.5 h-2.5" />
+                    <span>IA</span>
+                  </button>
+                </div>
+              )}
+
+              {voice.onReadBoxAloud && (
+                <button
+                  type="button"
+                  disabled={voice.ttsSupported === false}
+                  onClick={() => voice.onReadBoxAloud?.()}
+                  title="Leer esta caja en voz alta (es-ES)"
+                  className={`min-h-[36px] sm:min-h-0 px-2 py-1 rounded text-[11px] font-semibold flex items-center gap-1 border transition-colors cursor-pointer disabled:opacity-50 ${
+                    voice.isReadingHere
+                      ? 'bg-salvia text-white border-salvia shadow-xs'
+                      : 'bg-white text-ink border-slate-300 hover:bg-salviaLight/60 hover:text-salvia hover:border-salvia/35'
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{voice.isReadingHere ? 'Leyendo...' : 'Leer'}</span>
+                </button>
+              )}
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
@@ -572,7 +708,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           <button
             type="button"
             onClick={handleExplicitSave}
-            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+            className={`px-2.5 py-1 rounded-md text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
               isDirty
                 ? 'bg-slateBlue text-white hover:bg-blue-900 shadow-xs'
                 : 'bg-white text-salvia border border-salvia/30 hover:bg-salviaLight/40'
@@ -583,6 +719,35 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Indicador en vivo dentro de la caja activa mientras escucha */}
+      {voice?.isListeningHere && (
+        <div className="px-3 py-2 bg-red-50/90 border-b border-red-200 flex items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="w-2.5 h-2.5 rounded-full bg-red-600 animate-pulse shrink-0" />
+            <div className="min-w-0">
+              <span className="font-bold text-red-700 text-[11px] block">
+                Escuchando en español (
+                {voice.dictationMode === 'ai'
+                  ? 'al detener se redactará con IA'
+                  : 'inserción directa'}
+                ):
+              </span>
+              <p className="text-xs text-ink truncate">
+                {voice.liveTranscript || 'Habla ahora...'}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => voice.onToggleDictation?.()}
+            className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <MicOff className="w-3 h-3" />
+            <span>Parar</span>
+          </button>
+        </div>
+      )}
 
       {/* Área editable con soporte de formato */}
       <div className="relative">
@@ -598,6 +763,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
           suppressContentEditableWarning
           role="textbox"
           aria-multiline="true"
+          onFocus={() => voice?.onFocusBox?.()}
           onInput={emitUpdate}
           onKeyUp={captureSelection}
           onMouseUp={captureSelection}
@@ -605,8 +771,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
             captureSelection();
             onSave();
           }}
-          style={{ fontSize: baseFontSize }}
-          className={`w-full font-serif leading-relaxed p-4 text-ink focus:outline-none ${minHeightClass}`}
+          style={{ '--editor-font-size': baseFontSize } as React.CSSProperties}
+          className={`rich-editor-surface w-full font-serif leading-relaxed p-3 sm:p-4 text-ink focus:outline-none ${minHeightClass}`}
         />
       </div>
     </div>

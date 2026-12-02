@@ -4,29 +4,33 @@ import {
   Bookmark,
   Check,
   ChevronDown,
-  Copy,
   Download,
   ExternalLink,
-  Eye,
   FileDown,
   FileText,
+  Headphones,
   History,
   Lightbulb,
   Loader2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
+  Pause,
+  Play,
   Plus,
   RotateCcw,
   Save,
   Scale,
   Sparkles,
   Trash2,
+  Volume2,
   Wand2,
   X,
   Zap,
 } from 'lucide-react';
 import { NormativaViewerModal } from './NormativaViewerModal';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
+import { AudioPlayerBar, DictationStatusBar, MobileVoiceDock } from './VoiceControlsBar';
 import { SPECIALTIES } from '../data/initialData';
 import type {
   AiFeedbackResult,
@@ -41,10 +45,11 @@ import { downloadBoxTextAsDocx, downloadBoxTextAsTxt, downloadTopicAsDocx } from
 import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
 import {
   auditTopicNormativaWithAi,
+  extractPdfSingleBoxWithAi,
   overwriteTopicWithAi,
+  preparePdfFilePayload,
   requestAiFeedback,
   requestAiMnemonic,
-  summarizePdfIntoTopicBoxes,
   summarizeTopicContentWithAi,
 } from '../utils/pdfSummarize';
 import { countWords } from '../utils/probability';
@@ -56,6 +61,14 @@ import {
   formatExactTimestamp,
   parseVersionMeta,
 } from '../utils/versionHistory';
+import {
+  appendDictatedContentToEditorValue,
+  type SpeechRate,
+  type SpeechSegment,
+  useSpeechDictation,
+  useSpeechReader,
+} from '../utils/voiceEngine';
+import { useWakeLock } from '../utils/wakeLock';
 import { InfoButton } from './InfoButton';
 
 interface ScreenWorkspaceProps {
@@ -91,7 +104,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const summarizePdfInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
-  const [copiedId, setCopiedId] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [aiFeedback, setAiFeedback] = useState<AiFeedbackResult | null>(null);
@@ -107,6 +119,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   } | null>(null);
   const [summarySheetOpen, setSummarySheetOpen] = useState(true);
   const [pdfSummarizing, setPdfSummarizing] = useState(false);
+  const [pdfStepLabel, setPdfStepLabel] = useState<string | null>(null);
   const [globalSavedToast, setGlobalSavedToast] = useState(false);
   const [versionNotice, setVersionNotice] = useState<string | null>(null);
   const [sourcesNotice, setSourcesNotice] = useState<string | null>(null);
@@ -119,25 +132,28 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [docxExporting, setDocxExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
-  const [normativaNotice, setNormativaNotice] = useState<string | null>(null);
   const [auditLoadingId, setAuditLoadingId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [normativaAudit, setNormativaAudit] = useState<NormativaAuditResult | null>(null);
   const [selectedAuditInsertBox, setSelectedAuditInsertBox] = useState<'intro' | 'body' | 'conclusion'>('conclusion');
   const [expandedEditor, setExpandedEditor] = useState(false);
   const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
+  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
+  const [activeVoiceBox, setActiveVoiceBox] = useState<'intro' | 'body' | 'conclusion'>('body');
+
+  const topicRef = useRef(topic);
+  topicRef.current = topic;
+
+  const speechDictation = useSpeechDictation();
+  const speechReader = useSpeechReader();
+
+  useWakeLock(speechDictation.isListening || speechReader.status === 'playing');
 
   useEffect(() => {
     if (!downloadNotice) return;
     const timer = window.setTimeout(() => setDownloadNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [downloadNotice]);
-
-  useEffect(() => {
-    if (!normativaNotice) return;
-    const timer = window.setTimeout(() => setNormativaNotice(null), 5000);
-    return () => window.clearTimeout(timer);
-  }, [normativaNotice]);
 
   useEffect(() => {
     if (!versionNotice) return;
@@ -158,6 +174,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setAuditError(null);
     setAuditLoadingId(null);
     setViewingNormativa(null);
+    setMobileToolsOpen(false);
+    speechReader.stop();
+    if (speechDictation.isListening) {
+      void speechDictation.stopDictation();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topic.id]);
 
   useEffect(() => {
@@ -178,7 +200,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     };
   }, [exportMenuOpen]);
 
-  const jsonContent = topic.jsonContent?.trim() || '';
+  const safeSources = Array.isArray(topic.sources) ? topic.sources : [];
+  const safeMnemonics = Array.isArray(topic.mnemonics) ? topic.mnemonics : [];
+  const safeNormativa = Array.isArray(normativa) ? normativa : [];
+  const safeAllTopics = Array.isArray(allTopics) ? allTopics : [topic];
+
+  const jsonContent = typeof topic.jsonContent === 'string' ? topic.jsonContent.trim() : '';
   const isEmptyOrPlaceholderBody = (bodyHtml: string): boolean => {
     const plain = stripHtmlToPlainText(bodyHtml).trim();
     if (!plain) return true;
@@ -202,7 +229,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   }, [topic.id, jsonContent]);
 
   const specialtyObj = SPECIALTIES.find((s) => s.id === specialty) ?? SPECIALTIES[0];
-  const visibleNormativa = normativa.filter((n) => n.verified);
+  const visibleNormativa = safeNormativa.filter((n) => n && n.verified);
 
   const introWords = countWords(topic.intro);
   const bodyWords = countWords(topic.body);
@@ -217,37 +244,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       : totalWords > 850
         ? { label: `${ratioPercent}% DENSO`, cls: 'text-amberAlert bg-amberLight border-amberAlert/30', bar: 'bg-amberAlert' }
         : { label: `${ratioPercent}% EN CURSO`, cls: 'text-slateBlue bg-slateBlueLight border-slateBlue/30', bar: 'bg-slateBlue' };
-
-  const handleCopyQuote = async (id: string, quote: string) => {
-    try {
-      await navigator.clipboard.writeText(quote);
-    } catch {
-      // Fallback ignored if clipboard permission unavailable
-    }
-    setCopiedId(id);
-    window.setTimeout(() => setCopiedId((curr) => (curr === id ? null : curr)), 1800);
-  };
-
-  const handleInsertQuoteIntoConclusion = (item: NormativaItem) => {
-    const plainConclusion = stripHtmlToPlainText(topic.conclusion);
-    const quoteAnchor = item.quote.slice(0, 42);
-    if (plainConclusion.includes(quoteAnchor)) {
-      setNormativaNotice(`La cita de ${item.code} ya está incluida en la Conclusión (Caja 3).`);
-      return;
-    }
-
-    const snippet = `En consonancia con ${item.code} (${item.quote}), esta propuesta consolida el enfoque competencial en Geografía e Historia en Navarra.`;
-    const nextConclusion = topic.conclusion.includes('</p>')
-      ? `${topic.conclusion}<p>${snippet}</p>`
-      : `${topic.conclusion.trim()}\n${snippet}`;
-
-    onUpdateTopic(topic.id, {
-      conclusion: nextConclusion,
-      lastModified: 'ahora',
-    });
-    onSaveNow();
-    setNormativaNotice(`Cita de ${item.code} añadida a la Conclusión (Caja 3).`);
-  };
 
   const handleLoadJsonContentIntoBox2 = () => {
     if (!jsonContent) return;
@@ -637,18 +633,19 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         status: 'ready',
         lastModified: 'ahora',
       });
+      onSaveNow();
 
       setSummarySheetResult({
         summaryText:
           condensed.resumenFicha ||
-          `Versión condensada generada (${condensedWords} palabras) integrando la normativa foral activa.`,
+          `Síntesis experta en viñetas (${condensedWords} palabras en Cajas 1–3) integrando la normativa foral activa.`,
         wordCount: condensedWords,
         backupVersionId: backupVersion.id,
         backupVersionLabel: backupVersion.label,
       });
       setSummarySheetOpen(true);
       setVersionNotice(
-        `Resumen IA de ${condensedWords} palabras aplicado a las Cajas 1–4. Se guardó antes tu copia de seguridad ("${backupVersion.label}").`
+        `Síntesis experta (${condensedWords} palabras en viñetas Cajas 1–4) aplicada. Se guardó copia previa ("${backupVersion.label}").`
       );
     } catch (err: unknown) {
       setAiError(
@@ -695,6 +692,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
   const runSummarizeOnBlob = async (file: Blob, fileName: string, newSourceId?: string) => {
     setPdfSummarizing(true);
+    setPdfStepLabel('Preparando archivo...');
     setAiError(null);
     setVersionNotice(null);
     try {
@@ -709,6 +707,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         const match =
           parsedList?.find((p) => p.number === topic.number) ?? parsedList?.[0];
         if (match) {
+          if (!match.intro.trim() && !match.body.trim() && !match.conclusion.trim()) {
+            setAiError(
+              `El archivo "${fileName}" no contiene esquema desarrollado para el Tema ${topic.number}. Selecciona el PDF del tema para volcarlo en las Cajas 1–4.`
+            );
+            return;
+          }
           const existingVersions = ensureTopicVersions(topic);
           const nextVersions = [...existingVersions];
           const nextMnemonics = match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics;
@@ -741,6 +745,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   { id: newSourceId, name: fileName, pages: 'JSON', hasLocalFile: true },
                 ]
               : topic.sources,
+            status: 'ready',
             lastModified: 'ahora',
           });
           onSaveNow();
@@ -751,18 +756,10 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         }
       }
 
-      const result = await summarizePdfIntoTopicBoxes({
-        file,
-        fileName,
-        specialty: specialtyObj.label,
-        normativaList: normativaCodes,
-        fallbackNumber: topic.number,
-      });
-
       const existingVersions = ensureTopicVersions(topic);
       const nextVersions = [...existingVersions];
 
-      // Preserve current user work as a snapshot before replacing with the AI summary
+      // Guardar copia de seguridad previa antes de empezar el relleno secuencial
       const hasCurrentText =
         stripHtmlToPlainText(topic.intro).trim().length > 0 ||
         stripHtmlToPlainText(topic.body).trim().length > 0 ||
@@ -790,25 +787,15 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         );
       }
 
-      const newMnemonics = (result.mnemonics ?? []).map((m, idx) => ({
-        id: `mn-ai-pdf-${Date.now()}-${idx}`,
-        title: m.title,
-        detail: m.detail,
-      }));
-
-      const aiVersion = buildTopicVersion({
-        versions: nextVersions,
-        originLabel: 'Resumen IA Normativa',
-        createdAt: formatTimestamp(),
-        intro: result.intro,
-        body: result.body,
-        conclusion: result.conclusion,
-        mnemonics: newMnemonics.length > 0 ? newMnemonics : topic.mnemonics,
-        idPrefix: 'ver-ai',
-      });
-      nextVersions.push(aiVersion);
-
-      // mnemonics already prepared above
+      const { pdfBase64, plainText } = await preparePdfFilePayload(file, fileName);
+      const basePayload = {
+        fileName,
+        pdfBase64,
+        plainText,
+        specialty: specialtyObj.label,
+        normativaList: normativaCodes,
+        fallbackNumber: topic.number,
+      };
 
       const nextSources = newSourceId
         ? [
@@ -823,14 +810,67 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           ]
         : topic.sources;
 
+      // 1. Caja 1 (secuencial)
+      setPdfStepLabel('Rellenando Caja 1/4 (Introducción)...');
+      const resIntro = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'intro' });
+      const extractedIntro = resIntro.content ?? '';
       onUpdateTopic(topic.id, {
-        intro: result.intro,
-        body: result.body,
-        conclusion: result.conclusion,
-        mnemonics: newMnemonics.length > 0 ? newMnemonics : topic.mnemonics,
-        normativaCode: result.normativaCode || topic.normativaCode,
-        aulaApplication: result.aulaApplication || topic.aulaApplication,
-        tribunalTip: result.tribunalTip || topic.tribunalTip,
+        intro: extractedIntro,
+        jsonContent: undefined,
+        normativaCode: resIntro.normativaCode || topic.normativaCode,
+        versions: nextVersions,
+        sources: nextSources,
+        status: 'drafting',
+        lastModified: 'ahora',
+      });
+
+      // 2. Caja 2 (secuencial tras Caja 1)
+      setPdfStepLabel('Rellenando Caja 2/4 (Desarrollo)...');
+      const resBody = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'body' });
+      const extractedBody = resBody.content ?? '';
+      onUpdateTopic(topic.id, {
+        body: extractedBody,
+        jsonContent: undefined,
+        lastModified: 'ahora',
+      });
+
+      // 3. Caja 3 (secuencial tras Caja 2)
+      setPdfStepLabel('Rellenando Caja 3/4 (Conclusión)...');
+      const resConclusion = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'conclusion' });
+      const extractedConclusion = resConclusion.content ?? '';
+      onUpdateTopic(topic.id, {
+        conclusion: extractedConclusion,
+        jsonContent: undefined,
+        lastModified: 'ahora',
+      });
+
+      // 4. Caja 4 (secuencial tras Caja 3)
+      setPdfStepLabel('Rellenando Caja 4/4 (Mnemotecnias)...');
+      const resMnemonics = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'mnemonics' });
+      const newMnemonics = (resMnemonics.mnemonics ?? []).map((m, idx) => ({
+        id: `mn-ai-pdf-${Date.now()}-${idx}`,
+        title: m.title,
+        detail: m.detail,
+      }));
+      const finalMnemonics = newMnemonics.length > 0 ? newMnemonics : topic.mnemonics;
+
+      const aiVersion = buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Contenido íntegro PDF',
+        createdAt: formatTimestamp(),
+        intro: extractedIntro,
+        body: extractedBody,
+        conclusion: extractedConclusion,
+        mnemonics: finalMnemonics,
+        idPrefix: 'ver-pdf-full',
+      });
+      nextVersions.push(aiVersion);
+
+      onUpdateTopic(topic.id, {
+        mnemonics: finalMnemonics,
+        normativaCode: resMnemonics.normativaCode || resIntro.normativaCode || topic.normativaCode,
+        aulaApplication: resMnemonics.aulaApplication || topic.aulaApplication,
+        tribunalTip: resMnemonics.tribunalTip || topic.tribunalTip,
         versions: nextVersions,
         sources: nextSources,
         status: 'ready',
@@ -838,7 +878,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       });
       onSaveNow();
       setVersionNotice(
-        `Cajas 1–4 completadas desde "${fileName}". Guardado como "${aiVersion.label}".`
+        `Contenido íntegro de "${fileName}" volcado secuencialmente en Cajas 1–4 ("${aiVersion.label}"). Usa el botón verde "Resumir contenido con IA" arriba cuando quieras sintetizarlo.`
       );
     } catch (err: unknown) {
       setAiError(
@@ -846,24 +886,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       );
     } finally {
       setPdfSummarizing(false);
+      setPdfStepLabel(null);
     }
   };
 
-  const handleAutoSummarizeFromExistingOrUpload = async () => {
+  const handleAutoSummarizeFromExistingOrUpload = () => {
     setAiError(null);
-    const localSrc = topic.sources.find((s) => s.hasLocalFile);
-    if (localSrc) {
-      const blob = await getPdfBlob(localSrc.id);
-      if (blob) {
-        await runSummarizeOnBlob(blob, localSrc.name);
-        return;
-      }
-    }
-    const masterBlob = await getPdfBlob('master-guide');
-    if (masterBlob && topic.sources.some((s) => s.usesMasterGuide)) {
-      await runSummarizeOnBlob(masterBlob, topic.sources[0]?.name || 'Temario.pdf');
-      return;
-    }
     summarizePdfInputRef.current?.click();
   };
 
@@ -1007,13 +1035,131 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     );
   };
 
-  const baseFontSize = topic.editorFontSize ?? '14px';
+  const baseFontSize =
+    topic.editorFontSize === '12px' ||
+    topic.editorFontSize === '14px' ||
+    topic.editorFontSize === '16px' ||
+    topic.editorFontSize === '19px'
+      ? topic.editorFontSize
+      : '14px';
+
+  const boxMetaLabels: Record<'intro' | 'body' | 'conclusion', string> = {
+    intro: 'Caja 1 · Introducción',
+    body: 'Caja 2 · Desarrollo',
+    conclusion: 'Caja 3 · Conclusión',
+  };
+
+  const handleToggleBoxDictation = (boxKey: 'intro' | 'body' | 'conclusion') => {
+    setActiveVoiceBox(boxKey);
+    if (speechReader.status === 'playing') {
+      speechReader.pause();
+    }
+    speechDictation.startDictation({
+      targetId: boxKey,
+      targetLabel: boxMetaLabels[boxKey],
+      mode: speechDictation.dictationMode,
+      topicContext: {
+        topicNumber: topicRef.current.number,
+        topicTitle: topicRef.current.title,
+        block: topicRef.current.block,
+      },
+      onAppendText: (text, isHtml) => {
+        const latest = topicRef.current;
+        const currentVal = latest[boxKey] ?? '';
+        const nextVal = appendDictatedContentToEditorValue(currentVal, text, isHtml);
+        onUpdateTopic(latest.id, {
+          [boxKey]: nextVal,
+          lastModified: 'ahora',
+        });
+        onSaveNow();
+      },
+    });
+  };
+
+  const buildFullTopicSegments = (): SpeechSegment[] => {
+    const segs: SpeechSegment[] = [];
+    segs.push({
+      id: 'title',
+      label: `Tema ${topic.number} · Título oficial`,
+      text: `Tema ${topic.number}. ${topic.title}.`,
+    });
+
+    const introText = stripHtmlToPlainText(topic.intro).trim();
+    if (introText) {
+      segs.push({
+        id: 'intro',
+        label: 'Caja 1 · Introducción fija',
+        text: `Introducción. ${introText}`,
+      });
+    }
+
+    const bodyText = stripHtmlToPlainText(topic.body).trim() || stripHtmlToPlainText(jsonContent).trim();
+    if (bodyText) {
+      segs.push({
+        id: 'body',
+        label: 'Caja 2 · Desarrollo y núcleo científico',
+        text: `Desarrollo científico. ${bodyText}`,
+      });
+    }
+
+    const conclusionText = stripHtmlToPlainText(topic.conclusion).trim();
+    if (conclusionText) {
+      segs.push({
+        id: 'conclusion',
+        label: 'Caja 3 · Conclusión y trasposición didáctica en Navarra',
+        text: `Conclusión y trasposición didáctica en Navarra. ${conclusionText}`,
+      });
+    }
+
+    if (safeMnemonics.length > 0) {
+      const mnemonicsText = safeMnemonics
+        .map((m) => `${m.title}. ${m.detail}`)
+        .join('. ');
+      segs.push({
+        id: 'mnemonics',
+        label: 'Caja 4 · Reglas mnemotécnicas',
+        text: `Reglas mnemotécnicas. ${mnemonicsText}`,
+      });
+    }
+
+    return segs;
+  };
+
+  const handleListenFullTopic = () => {
+    if (speechReader.status === 'playing' || speechReader.status === 'paused') {
+      speechReader.togglePlayPause();
+      return;
+    }
+    const segs = buildFullTopicSegments();
+    if (segs.length === 0) return;
+    speechReader.playSegments(segs);
+  };
+
+  const handleListenSingleBox = (
+    boxId: 'intro' | 'body' | 'conclusion' | 'mnemonics',
+    label: string,
+    text: string
+  ) => {
+    if (speechReader.currentSegmentId === boxId && speechReader.status !== 'idle') {
+      speechReader.togglePlayPause();
+      return;
+    }
+    const clean = text.trim();
+    if (!clean) return;
+    speechReader.playSegments([{ id: boxId, label, text: clean }]);
+  };
+
+  const cycleSpeechRate = () => {
+    const rates: SpeechRate[] = [1, 1.25, 1.5, 1.75];
+    const idx = rates.indexOf(speechReader.rate);
+    speechReader.setRate(rates[(idx + 1) % rates.length]);
+  };
 
   return (
     <>
-      <section className="no-print space-y-3">
+      <section className="no-print space-y-3 pb-24 md:pb-0">
         {/* Barra Superior de Herramientas del Tema */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 sm:p-4 shadow-xs space-y-3">
           {/* Fila 1: Navegación, Título Oficial del Tema y Selector de Temas */}
           <div className="flex items-start gap-3">
             <button
@@ -1054,7 +1200,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   aria-label="Cambiar tema activo"
                   className="text-xs font-medium text-ink bg-paper border border-slate-200 rounded-lg px-2.5 py-1.5 hover:border-slate-300 focus:border-slateBlue focus:outline-none w-full max-w-2xl cursor-pointer"
                 >
-                  {allTopics.map((t) => (
+                  {safeAllTopics.map((t) => (
                     <option key={t.id} value={t.id}>
                       Tema {t.number} — {t.title}
                     </option>
@@ -1064,193 +1210,375 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Fila 2: Barra de Acciones y Herramientas (separada limpiamente para que nunca solape el texto) */}
-          <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-            {/* Grupo Izquierdo: Estado y Guardar */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <select
-                value={topic.status}
-                onChange={(e) => {
-                  onUpdateTopic(topic.id, {
-                    status: e.target.value as TopicStatus,
-                    lastModified: 'ahora',
-                  });
-                  onSaveNow();
-                }}
-                aria-label="Estado del tema"
-                className={`px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none cursor-pointer ${
-                  topic.status === 'ready'
-                    ? 'bg-salviaLight text-salvia border-salvia/30'
-                    : topic.status === 'drafting'
-                      ? 'bg-amberLight text-amberAlert border-amber-300'
-                      : 'bg-paperDark text-inkMuted border-slate-200'
-                }`}
-              >
-                <option value="ready">Listo (100%)</option>
-                <option value="drafting">Redactando</option>
-                <option value="pending">Pendiente</option>
-              </select>
+          {/* Fila 2: Barra de Acciones y Herramientas (compacta/menú en móvil, completa en escritorio) */}
+          <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Grupo Izquierdo: Estado, Guardar y Escuchar tema */}
+              <div className="flex items-center gap-2 flex-wrap">
+                <select
+                  value={topic.status}
+                  onChange={(e) => {
+                    onUpdateTopic(topic.id, {
+                      status: e.target.value as TopicStatus,
+                      lastModified: 'ahora',
+                    });
+                    onSaveNow();
+                  }}
+                  aria-label="Estado del tema"
+                  className={`min-h-[40px] md:min-h-0 px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none cursor-pointer ${
+                    topic.status === 'ready'
+                      ? 'bg-salviaLight text-salvia border-salvia/30'
+                      : topic.status === 'drafting'
+                        ? 'bg-amberLight text-amberAlert border-amber-300'
+                        : 'bg-paperDark text-inkMuted border-slate-200'
+                  }`}
+                >
+                  <option value="ready">Listo (100%)</option>
+                  <option value="drafting">Redactando</option>
+                  <option value="pending">Pendiente</option>
+                </select>
 
+                <button
+                  type="button"
+                  onClick={handleGlobalSave}
+                  className="min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                >
+                  {globalSavedToast ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 shrink-0" />
+                      <span>Tema guardado</span>
+                    </>
+                  ) : (
+                    <>
+                      <Save className="w-3.5 h-3.5 shrink-0" />
+                      <span>Guardar tema</span>
+                    </>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  disabled={!speechReader.isSupported}
+                  onClick={handleListenFullTopic}
+                  title="Escuchar el tema completo en voz alta (Cajas 1 a 4 en español)"
+                  className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer disabled:opacity-50 ${
+                    speechReader.status === 'playing'
+                      ? 'bg-salvia text-white hover:bg-emerald-800'
+                      : speechReader.status === 'paused'
+                        ? 'bg-amberAlert text-white hover:bg-amber-600'
+                        : 'bg-slateBlueLight text-slateBlue border border-slateBlue/35 hover:bg-blue-100'
+                  }`}
+                >
+                  {speechReader.status === 'playing' ? (
+                    <Pause className="w-3.5 h-3.5 shrink-0" />
+                  ) : speechReader.status === 'paused' ? (
+                    <Play className="w-3.5 h-3.5 shrink-0" />
+                  ) : (
+                    <Headphones className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {speechReader.status === 'playing'
+                      ? 'Pausar audio'
+                      : speechReader.status === 'paused'
+                        ? 'Reanudar tema'
+                        : 'Escuchar tema'}
+                  </span>
+                </button>
+              </div>
+
+              {/* Botón de Menú Agrupado solo en móvil (< 768px) */}
               <button
                 type="button"
-                onClick={handleGlobalSave}
-                className="px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                onClick={() => setMobileToolsOpen((v) => !v)}
+                aria-expanded={mobileToolsOpen}
+                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-paperDark border border-slate-300 text-ink font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                {globalSavedToast ? (
-                  <>
-                    <Check className="w-3.5 h-3.5 shrink-0" />
-                    <span>Tema guardado</span>
-                  </>
-                ) : (
-                  <>
-                    <Save className="w-3.5 h-3.5 shrink-0" />
-                    <span>Guardar tema</span>
-                  </>
-                )}
+                <MoreHorizontal className="w-4 h-4 text-slateBlue shrink-0" />
+                <span>IA y Exportar</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-inkMuted transition-transform ${
+                    mobileToolsOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
+
+              {/* Grupo Derecho Escritorio (md+): Acciones IA, Enlace PDF y Descargas */}
+              <div className="hidden md:flex items-center gap-1.5 flex-wrap">
+                <div className="relative group">
+                  <button
+                    type="button"
+                    disabled={aiLoading}
+                    onClick={() => void handleRequestAiFeedback()}
+                    aria-describedby="tooltip-feedback-navarra"
+                    className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5 shrink-0" />
+                    <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
+                  </button>
+
+                  <div
+                    id="tooltip-feedback-navarra"
+                    role="tooltip"
+                    className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
+                  >
+                    <div className="hidden sm:block absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
+                    <p className="font-bold text-white mb-1 flex items-center gap-1">
+                      <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                      <span>Evaluador Experto · Tribunal Navarra</span>
+                    </p>
+                    <p className="text-slate-200">
+                      Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={mnemonicLoading}
+                  onClick={() => void handleSuggestMnemonic()}
+                  className="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
+                  <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={overwritingAi || summarizingContentAi}
+                  onClick={handleRequestOverwriteWithAi}
+                  title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
+                  className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                >
+                  {overwritingAi ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={summarizingContentAi || overwritingAi}
+                  onClick={() => void handleExecuteSummarizeContentAi()}
+                  title="Sintetiza como un experto todo el contenido de las cajas en viñetas clave distribuidas en Cajas 1–3 + Mnemotecnia (~650–750 palabras, guardando copia previa)"
+                  className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                >
+                  {summarizingContentAi ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                  )}
+                  <span>
+                    {summarizingContentAi ? 'Sintetizando con IA...' : 'Resumir contenido con IA'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenPdfModal(topic.id, safeSources[0]?.id ?? null)}
+                  title="Abrir enlace directo al PDF o marcador de este tema"
+                  className="px-2.5 py-1.5 rounded-lg bg-paper border border-slate-300 hover:border-slateBlue text-slateBlue font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {topic.pdfStartPage
+                      ? `PDF Pág. ${topic.pdfStartPage}`
+                      : safeSources[0]
+                        ? `PDF (${safeSources[0].pages})`
+                        : 'Enlace PDF'}
+                  </span>
+                </button>
+
+                <div className="h-4 w-px bg-slate-300 mx-0.5 hidden sm:block" />
+
+                <div className="relative" ref={exportMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    aria-expanded={exportMenuOpen}
+                    aria-haspopup="menu"
+                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                    <span>{docxExporting ? 'Generando...' : 'Exportar'}</span>
+                    <ChevronDown className="w-3.5 h-3.5 text-inkMuted shrink-0" />
+                  </button>
+
+                  {exportMenuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 top-full mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                    >
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setShowPdfPreview(true);
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                      >
+                        <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                        <span>PDF (2 caras A4)</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={docxExporting}
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          void handleExportDocx();
+                        }}
+                        className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Word (.docx)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
-            {/* Grupo Derecho: Acciones IA, Enlace PDF y Descargas */}
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <div className="relative group">
+            {/* Menú desplegable limpio en móvil para Acciones IA y Exportar */}
+            {mobileToolsOpen && (
+              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   disabled={aiLoading}
-                  onClick={() => void handleRequestAiFeedback()}
-                  aria-describedby="tooltip-feedback-navarra"
-                  className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    void handleRequestAiFeedback();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                 >
-                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                  <Zap className="w-4 h-4 shrink-0" />
                   <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
                 </button>
 
-                <div
-                  id="tooltip-feedback-navarra"
-                  role="tooltip"
-                  className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
-                >
-                  <div className="hidden sm:block absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
-                  <p className="font-bold text-white mb-1 flex items-center gap-1">
-                    <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-                    <span>Evaluador Experto · Tribunal Navarra</span>
-                  </p>
-                  <p className="text-slate-200">
-                    Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                disabled={mnemonicLoading}
-                onClick={() => void handleSuggestMnemonic()}
-                className="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
-                <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={overwritingAi || summarizingContentAi}
-                onClick={handleRequestOverwriteWithAi}
-                title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
-              >
-                {overwritingAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                disabled={summarizingContentAi || overwritingAi}
-                onClick={() => void handleExecuteSummarizeContentAi()}
-                title="Condensar el contenido completo de las cajas junto con la normativa foral a ~650–750 palabras (guardando copia previa)"
-                className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
-              >
-                {summarizingContentAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {summarizingContentAi ? 'Resumiendo...' : 'Resumir contenido con IA'}
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => onOpenPdfModal(topic.id, topic.sources[0]?.id ?? null)}
-                title="Abrir enlace directo al PDF o marcador de este tema"
-                className="px-2.5 py-1.5 rounded-lg bg-paper border border-slate-300 hover:border-slateBlue text-slateBlue font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                <span>
-                  {topic.pdfStartPage
-                    ? `PDF Pág. ${topic.pdfStartPage}`
-                    : topic.sources[0]
-                      ? `PDF (${topic.sources[0].pages})`
-                      : 'Enlace PDF'}
-                </span>
-              </button>
-
-              <div className="h-4 w-px bg-slate-300 mx-0.5 hidden sm:block" />
-
-              <div className="relative" ref={exportMenuRef}>
                 <button
                   type="button"
-                  onClick={() => setExportMenuOpen((v) => !v)}
-                  aria-expanded={exportMenuOpen}
-                  aria-haspopup="menu"
-                  className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                  disabled={mnemonicLoading}
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    void handleSuggestMnemonic();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-paperDark text-ink border border-slate-200 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                 >
-                  <Download className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                  <span>{docxExporting ? 'Generando...' : 'Exportar'}</span>
-                  <ChevronDown className="w-3.5 h-3.5 text-inkMuted shrink-0" />
+                  <Sparkles className="w-4 h-4 text-amberAlert shrink-0" />
+                  <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
                 </button>
 
-                {exportMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute right-0 top-full mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                <button
+                  type="button"
+                  disabled={overwritingAi || summarizingContentAi}
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    handleRequestOverwriteWithAi();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlue text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {overwritingAi ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Wand2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{overwritingAi ? 'Redactando con IA...' : 'Sobrescribir con IA'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={summarizingContentAi || overwritingAi}
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    void handleExecuteSummarizeContentAi();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-salvia text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {summarizingContentAi ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Minimize2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{summarizingContentAi ? 'Sintetizando...' : 'Resumir contenido IA'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    onOpenPdfModal(topic.id, safeSources[0]?.id ?? null);
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-paper border border-slate-300 text-slateBlue font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Bookmark className="w-4 h-4 shrink-0" />
+                  <span>
+                    {topic.pdfStartPage
+                      ? `PDF Pág. ${topic.pdfStartPage}`
+                      : safeSources[0]
+                        ? `PDF (${safeSources[0].pages})`
+                        : 'Enlace PDF'}
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileToolsOpen(false);
+                      setShowPdfPreview(true);
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        setShowPdfPreview(true);
-                      }}
-                      className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
-                    >
-                      <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                      <span>PDF (2 caras A4)</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={docxExporting}
-                      onClick={() => {
-                        setExportMenuOpen(false);
-                        void handleExportDocx();
-                      }}
-                      className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Word (.docx)</span>
-                    </button>
-                  </div>
-                )}
+                    <FileDown className="w-4 h-4 text-red-600 shrink-0" />
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={docxExporting}
+                    onClick={() => {
+                      setMobileToolsOpen(false);
+                      void handleExportDocx();
+                    }}
+                    className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                  >
+                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
+                    <span>Word</span>
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
+
+        {/* Reproductor de Lectura en Voz Alta (Modo Audio / Escucha Activa) */}
+        <AudioPlayerBar
+          status={speechReader.status}
+          rate={speechReader.rate}
+          currentSegmentLabel={speechReader.currentSegmentLabel}
+          progressPercent={speechReader.progressPercent}
+          onTogglePlayPause={speechReader.togglePlayPause}
+          onStop={speechReader.stop}
+          onChangeRate={speechReader.setRate}
+        />
+
+        {/* Barra de Estado de Dictado por Voz y Transcripción en Vivo */}
+        <DictationStatusBar
+          isListening={speechDictation.isListening}
+          isPolishingAi={speechDictation.isPolishingAi}
+          activeTargetLabel={speechDictation.activeTargetLabel}
+          dictationMode={speechDictation.dictationMode}
+          liveTranscript={speechDictation.liveTranscript}
+          dictationError={speechDictation.dictationError}
+          hasRawFallback={Boolean(speechDictation.pendingRawFallback)}
+          onChangeMode={speechDictation.setDictationMode}
+          onStop={() => void speechDictation.stopDictation()}
+          onInsertRawFallback={speechDictation.insertRawFallback}
+          onDismissError={speechDictation.dismissError}
+        />
 
         {/* Aviso de Descarga (se oculta a los 5 segundos) */}
         {downloadNotice && (
@@ -1421,136 +1749,9 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
         {/* VISTA DIVIDIDA (2 COLUMNAS RESPONSIVE MÁS ANCHA PARA TEXTOS) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* PANEL IZQUIERDO: Referencia (PDFs y Normativa Vinculada) */}
+          {/* PANEL IZQUIERDO: Fuentes y Archivos Cargados */}
           {!expandedEditor && (
-          <div className="lg:col-span-4 xl:col-span-3 space-y-3">
-            {/* Normativa Foral Vinculada */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold uppercase tracking-wider text-slateBlue flex items-center gap-1.5">
-                  <FileText className="w-3.5 h-3.5" />
-                  <span>Normativa Foral Vinculada</span>
-                </span>
-                <span className="text-[9px] font-mono font-bold shrink-0 bg-salviaLight text-salvia border border-salvia/30 px-1.5 py-0.5 rounded">
-                  {visibleNormativa.length} {visibleNormativa.length === 1 ? 'Activa' : 'Activas'}
-                </span>
-              </div>
-
-              {visibleNormativa.length === 0 ? (
-                <div className="p-2.5 rounded-lg bg-paper border border-dashed border-slate-300 text-[10.5px] text-inkMuted leading-relaxed">
-                  No hay legislación marcada como activa en <strong>1. Diagnóstico</strong>. Activa o sube una ley (.pdf, .txt, .json) para citarla y consultarla aquí.
-                </div>
-              ) : (
-                visibleNormativa.map((item) => {
-                  const isCopied = copiedId === item.id;
-                  return (
-                    <div
-                      key={item.id}
-                      className="p-2 rounded-lg bg-paper border border-slate-200 text-xs space-y-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="font-bold text-ink text-[11px]">{item.code}</span>
-                            {item.isUploaded ? (
-                              <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-salviaLight text-salvia border border-salvia/30">
-                                Subida
-                              </span>
-                            ) : (
-                              <span className="text-[8px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-slateBlueLight text-slateBlue border border-slateBlue/25">
-                                Oficial
-                              </span>
-                            )}
-                          </div>
-                          {!item.fileName && (
-                            <p className="text-[9.5px] text-inkMuted leading-snug mt-0.5">
-                              {item.title}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Cajeta destacada para el archivo normativo cargado */}
-                      {item.fileName && (
-                        <div className="flex items-center justify-between gap-1.5 p-1.5 rounded-md bg-white border border-slate-200/90 shadow-2xs hover:border-slateBlue/40 transition-colors">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <FileText className="w-3 h-3 text-slateBlue shrink-0" />
-                            <span
-                              className="truncate font-mono text-[9px] font-semibold text-ink"
-                              title={item.fileName}
-                            >
-                              {item.fileName}
-                            </span>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => setViewingNormativa(item)}
-                            className="text-[8.5px] font-bold uppercase tracking-wider text-slateBlue hover:text-blue-900 bg-slateBlueLight hover:bg-blue-100 px-1.5 py-0.5 rounded transition-colors inline-flex items-center gap-1 shrink-0 cursor-pointer"
-                          >
-                            <Eye className="w-2.5 h-2.5" />
-                            <span>Ver</span>
-                          </button>
-                        </div>
-                      )}
-
-                      {item.description && item.description !== item.quote && (
-                        <p className="text-[9.5px] text-ink/80 leading-snug">
-                          {item.description}
-                        </p>
-                      )}
-
-                      <p className="text-[10px] text-inkMuted italic leading-snug">
-                        &ldquo;{item.quote}&rdquo;
-                      </p>
-
-                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/70 text-[9.5px]">
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleInsertQuoteIntoConclusion(item)}
-                            className="text-inkMuted hover:text-ink font-semibold cursor-pointer"
-                          >
-                            + Citar
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleCopyQuote(item.id, item.quote)}
-                            className="text-slateBlue font-semibold hover:underline flex items-center gap-0.5 cursor-pointer"
-                          >
-                            {isCopied ? (
-                              <>
-                                <Check className="w-2.5 h-2.5 text-salvia" />
-                                <span className="text-salvia">Copiada</span>
-                              </>
-                            ) : (
-                              <>
-                                <Copy className="w-2.5 h-2.5" />
-                                <span>Copiar Cita</span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setViewingNormativa(item)}
-                          className="text-slateBlue font-semibold hover:underline inline-flex items-center gap-0.5 cursor-pointer shrink-0"
-                        >
-                          <Eye className="w-2.5 h-2.5" />
-                          <span>Consultar</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-
-              {normativaNotice && (
-                <p className="text-[11px] text-salvia font-medium bg-salviaLight/60 border border-salvia/25 rounded-lg px-2.5 py-1.5">
-                  {normativaNotice}
-                </p>
-              )}
-            </div>
-
+          <div className="lg:col-span-3 space-y-3">
             {/* Caja de archivos subidos (FUENTES & ARCHIVOS CARGADOS) */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
               <div className="flex items-center justify-between gap-2">
@@ -1586,9 +1787,9 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 );
                 const showGlobalGuideSeparately =
                   Boolean(uploadedGuideName) &&
-                  !topic.sources.some((s) => s.name === uploadedGuideName);
+                  !safeSources.some((s) => s.name === uploadedGuideName);
                 const totalLoadedFiles =
-                  topic.sources.length +
+                  safeSources.length +
                   (showGlobalGuideSeparately ? 1 : 0) +
                   uploadedLaws.length;
 
@@ -1610,7 +1811,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                       </div>
                     )}
 
-                    {topic.sources.map((src) => (
+                    {safeSources.map((src) => (
                       <div
                         key={src.id}
                         className="flex items-center justify-between gap-2 p-2 rounded-lg bg-paperDark border border-slate-200"
@@ -1637,7 +1838,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                             onClick={() => {
                               void deletePdfBlob(src.id);
                               onUpdateTopic(topic.id, {
-                                sources: topic.sources.filter((s) => s.id !== src.id),
+                                sources: safeSources.filter((s) => s.id !== src.id),
                               });
                               onSaveNow();
                               setSourcesNotice(`Archivo "${src.name}" quitado de este tema.`);
@@ -1713,8 +1914,9 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               <button
                 type="button"
                 disabled={pdfSummarizing}
-                onClick={() => void handleAutoSummarizeFromExistingOrUpload()}
-                className="w-full py-2 px-3 rounded-lg bg-slateBlueLight/80 hover:bg-blue-100 border border-slateBlue/25 text-xs font-semibold text-slateBlue flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60"
+                onClick={handleAutoSummarizeFromExistingOrUpload}
+                title="Selecciona un PDF (o TXT/JSON) para volcar su contenido íntegro y completo en las Cajas 1–4. Después puedes resumirlo con el botón verde de arriba."
+                className="w-full py-2 px-3 rounded-lg bg-slateBlueLight/80 hover:bg-blue-100 border border-slateBlue/25 text-xs font-semibold text-slateBlue flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
               >
                 {pdfSummarizing ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1723,8 +1925,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 )}
                 <span>
                   {pdfSummarizing
-                    ? 'Procesando archivo según normativa...'
-                    : 'Autocompletar Cajas 1–4 desde PDF/JSON'}
+                    ? (pdfStepLabel ?? 'Volcando contenido íntegro...')
+                    : 'Autocompletar Cajas 1–4 desde PDF'}
                 </span>
               </button>
 
@@ -1750,7 +1952,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           )}
 
           {/* PANEL DERECHO: Editor Estructurado en 4 Cajas */}
-          <div className={`${expandedEditor ? 'lg:col-span-12' : 'lg:col-span-8 xl:col-span-9'} space-y-3`}>
+          <div className={`${expandedEditor ? 'lg:col-span-12' : 'lg:col-span-9'} space-y-3`}>
             {/* Barra de Progreso de Palabras y Expansión de Anchura */}
             <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
               <div className="flex-1 min-w-[240px]">
@@ -2078,8 +2280,14 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
 
             {/* Caja 1: Introducción Fija Reutilizable */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2">
-              <div className="flex items-center justify-between gap-2">
+            <div
+              className={`bg-white rounded-xl p-3.5 shadow-xs space-y-2 transition-all ${
+                speechReader.currentSegmentId === 'intro' && speechReader.status !== 'idle'
+                  ? 'border-2 border-slateBlue ring-2 ring-slateBlue/15'
+                  : 'border border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-slateBlue uppercase tracking-wider">
                     Caja 1: Introducción Fija (Reutilizable en Bloque {topic.block})
@@ -2097,15 +2305,36 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { intro: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[125px]"
+                minHeightClass="min-h-[175px]"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
                   onUpdateTopic(topic.id, { editorFontSize: size })
                 }
+                voice={{
+                  isListeningHere:
+                    speechDictation.isListening && speechDictation.activeTargetId === 'intro',
+                  isPolishingHere:
+                    speechDictation.isPolishingAi && speechDictation.activeTargetId === 'intro',
+                  isReadingHere:
+                    speechReader.currentSegmentId === 'intro' && speechReader.status === 'playing',
+                  dictationMode: speechDictation.dictationMode,
+                  liveTranscript: speechDictation.liveTranscript,
+                  onChangeDictationMode: speechDictation.setDictationMode,
+                  onToggleDictation: () => handleToggleBoxDictation('intro'),
+                  onReadBoxAloud: () =>
+                    handleListenSingleBox(
+                      'intro',
+                      'Caja 1 · Introducción fija',
+                      stripHtmlToPlainText(topic.intro)
+                    ),
+                  onFocusBox: () => setActiveVoiceBox('intro'),
+                  speechSupported: speechDictation.isSupported,
+                  ttsSupported: speechReader.isSupported,
+                }}
                 placeholder="Redacta aquí la introducción común de tu bloque..."
               />
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[10px] text-inkMuted italic">
                   Se guarda automáticamente en local al editar o descargar
                 </span>
@@ -2143,7 +2372,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
 
             {/* Caja 2: Desarrollo Científico y Epígrafes */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2">
+            <div
+              className={`bg-white rounded-xl p-3.5 shadow-xs space-y-2 transition-all ${
+                speechReader.currentSegmentId === 'body' && speechReader.status !== 'idle'
+                  ? 'border-2 border-salvia ring-2 ring-salvia/15'
+                  : 'border border-slate-200'
+              }`}
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-salvia uppercase tracking-wider">
@@ -2181,15 +2416,36 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { body: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[320px]"
+                minHeightClass="min-h-[460px]"
                 accentColor="salvia"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
                   onUpdateTopic(topic.id, { editorFontSize: size })
                 }
+                voice={{
+                  isListeningHere:
+                    speechDictation.isListening && speechDictation.activeTargetId === 'body',
+                  isPolishingHere:
+                    speechDictation.isPolishingAi && speechDictation.activeTargetId === 'body',
+                  isReadingHere:
+                    speechReader.currentSegmentId === 'body' && speechReader.status === 'playing',
+                  dictationMode: speechDictation.dictationMode,
+                  liveTranscript: speechDictation.liveTranscript,
+                  onChangeDictationMode: speechDictation.setDictationMode,
+                  onToggleDictation: () => handleToggleBoxDictation('body'),
+                  onReadBoxAloud: () =>
+                    handleListenSingleBox(
+                      'body',
+                      'Caja 2 · Desarrollo y núcleo científico',
+                      stripHtmlToPlainText(topic.body) || stripHtmlToPlainText(jsonContent)
+                    ),
+                  onFocusBox: () => setActiveVoiceBox('body'),
+                  speechSupported: speechDictation.isSupported,
+                  ttsSupported: speechReader.isSupported,
+                }}
                 placeholder="Desarrolla los epígrafes científicos con títulos, negritas y listas..."
               />
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[10px] text-inkMuted italic">
                   Se guarda automáticamente en local al editar o descargar
                 </span>
@@ -2227,8 +2483,14 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
 
             {/* Caja 3: Conclusión Fija con Proyección Didáctica Foral */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2">
-              <div className="flex items-center justify-between gap-2">
+            <div
+              className={`bg-white rounded-xl p-3.5 shadow-xs space-y-2 transition-all ${
+                speechReader.currentSegmentId === 'conclusion' && speechReader.status !== 'idle'
+                  ? 'border-2 border-slateBlue ring-2 ring-slateBlue/15'
+                  : 'border border-slate-200'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-slateBlue uppercase tracking-wider">
                     Caja 3: Conclusión Fija + Trasposición Didáctica en Navarra
@@ -2246,15 +2508,36 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { conclusion: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[125px]"
+                minHeightClass="min-h-[175px]"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
                   onUpdateTopic(topic.id, { editorFontSize: size })
                 }
+                voice={{
+                  isListeningHere:
+                    speechDictation.isListening && speechDictation.activeTargetId === 'conclusion',
+                  isPolishingHere:
+                    speechDictation.isPolishingAi && speechDictation.activeTargetId === 'conclusion',
+                  isReadingHere:
+                    speechReader.currentSegmentId === 'conclusion' && speechReader.status === 'playing',
+                  dictationMode: speechDictation.dictationMode,
+                  liveTranscript: speechDictation.liveTranscript,
+                  onChangeDictationMode: speechDictation.setDictationMode,
+                  onToggleDictation: () => handleToggleBoxDictation('conclusion'),
+                  onReadBoxAloud: () =>
+                    handleListenSingleBox(
+                      'conclusion',
+                      'Caja 3 · Conclusión y trasposición en Navarra',
+                      stripHtmlToPlainText(topic.conclusion)
+                    ),
+                  onFocusBox: () => setActiveVoiceBox('conclusion'),
+                  speechSupported: speechDictation.isSupported,
+                  ttsSupported: speechReader.isSupported,
+                }}
                 placeholder="Cierre con Situación de Aprendizaje y normativa foral de Navarra..."
               />
-              <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
                 <span className="text-[10px] text-inkMuted italic">
                   Se guarda automáticamente en local al editar o descargar
                 </span>
@@ -2292,7 +2575,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
 
             {/* Caja 4: Mnemotecnias y Esquemas de Pizarra */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+            <div
+              className={`bg-white rounded-xl p-3.5 shadow-xs space-y-2.5 transition-all ${
+                speechReader.currentSegmentId === 'mnemonics' && speechReader.status !== 'idle'
+                  ? 'border-2 border-amberAlert ring-2 ring-amberAlert/15'
+                  : 'border border-slate-200'
+              }`}
+            >
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5">
                   <span className="text-xs font-bold text-amberAlert uppercase tracking-wider">
@@ -2300,14 +2589,39 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   </span>
                   <InfoButton guideKey="caja4" />
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 flex-wrap">
+                  {safeMnemonics.length > 0 && (
+                    <button
+                      type="button"
+                      disabled={!speechReader.isSupported}
+                      onClick={() =>
+                        handleListenSingleBox(
+                          'mnemonics',
+                          'Caja 4 · Reglas mnemotécnicas',
+                          safeMnemonics.map((m) => `${m.title}. ${m.detail}`).join('. ')
+                        )
+                      }
+                      className={`px-2 py-0.5 rounded text-[11px] font-semibold inline-flex items-center gap-1 border transition-colors cursor-pointer disabled:opacity-50 ${
+                        speechReader.currentSegmentId === 'mnemonics' && speechReader.status === 'playing'
+                          ? 'bg-salvia text-white border-salvia'
+                          : 'bg-white text-ink border-slate-300 hover:bg-salviaLight/60 hover:text-salvia'
+                      }`}
+                    >
+                      <Volume2 className="w-3 h-3 shrink-0" />
+                      <span>
+                        {speechReader.currentSegmentId === 'mnemonics' && speechReader.status === 'playing'
+                          ? 'Leyendo...'
+                          : 'Leer'}
+                      </span>
+                    </button>
+                  )}
                   <span className="text-[10px] font-mono text-amber-700 bg-amberLight px-1.5 py-0.5 rounded font-bold">
                     Para Retención Rápida
                   </span>
                   <button
                     type="button"
                     onClick={() => setShowAddMnemonic((v) => !v)}
-                    className="text-[11px] font-semibold text-slateBlue hover:underline flex items-center gap-0.5"
+                    className="text-[11px] font-semibold text-slateBlue hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
                     <Plus className="w-3 h-3" />
                     <span>Añadir regla</span>
@@ -2345,13 +2659,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 </form>
               )}
 
-              {topic.mnemonics.length === 0 ? (
+              {safeMnemonics.length === 0 ? (
                 <p className="text-[11px] text-inkMuted italic">
                   Aún no hay reglas mnemotécnicas guardadas. Pulsa &ldquo;Sugerir Mnemotecnia&rdquo; o &ldquo;+ Añadir regla&rdquo;.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                  {topic.mnemonics.map((mn) => (
+                  {safeMnemonics.map((mn) => (
                     <div
                       key={mn.id}
                       className="p-2.5 rounded-lg bg-amberLight/30 border border-amberAlert/30 flex items-start justify-between gap-2"
@@ -2366,7 +2680,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                         type="button"
                         onClick={() => {
                           onUpdateTopic(topic.id, {
-                            mnemonics: topic.mnemonics.filter((item) => item.id !== mn.id),
+                            mnemonics: safeMnemonics.filter((item) => item.id !== mn.id),
                           });
                           onSaveNow();
                         }}
@@ -2419,13 +2733,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </h4>
             <SafeRichTextView value={topic.conclusion} />
           </div>
-          {topic.mnemonics.length > 0 && (
+          {safeMnemonics.length > 0 && (
             <div className="pt-3 border-t border-slate-300">
               <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
                 4. Reglas Mnemotécnicas
               </h4>
               <ul className="list-disc pl-5 space-y-1 text-xs">
-                {topic.mnemonics.map((m) => (
+                {safeMnemonics.map((m) => (
                   <li key={m.id}>
                     <strong>{m.title}:</strong> {m.detail}
                   </li>
@@ -2441,6 +2755,30 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           onClose={() => setViewingNormativa(null)}
         />
       )}
+
+      {/* Barra flotante inferior ergonómica de voz y lectura en móviles (< 768px) */}
+      <MobileVoiceDock
+        isListening={speechDictation.isListening}
+        isPolishingAi={speechDictation.isPolishingAi}
+        activeMicLabel={boxMetaLabels[activeVoiceBox]}
+        dictationMode={speechDictation.dictationMode}
+        audioStatus={speechReader.status}
+        audioRate={speechReader.rate}
+        onToggleMic={() => {
+          const targetKey =
+            (speechDictation.activeTargetId as 'intro' | 'body' | 'conclusion' | null) ??
+            activeVoiceBox;
+          handleToggleBoxDictation(targetKey);
+        }}
+        onToggleDictationMode={() =>
+          speechDictation.setDictationMode(
+            speechDictation.dictationMode === 'ai' ? 'direct' : 'ai'
+          )
+        }
+        onToggleAudio={handleListenFullTopic}
+        onStopAudio={speechReader.stop}
+        onCycleRate={cycleSpeechRate}
+      />
     </>
   );
 };

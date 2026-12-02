@@ -33,20 +33,29 @@ export const NormativaViewerModal: React.FC<NormativaViewerModalProps> = ({
       }
 
       try {
-        const blob = await getPdfBlob(item.fileId);
+        let blob = await getPdfBlob(item.fileId);
         if (!active || !blob) {
           if (active) setLoading(false);
           return;
         }
-        setBlobRef(blob);
         const lower = (item.fileName || '').toLowerCase();
+        if ((!blob.type || blob.type === 'application/octet-stream') && lower.endsWith('.pdf')) {
+          blob = new Blob([blob], { type: 'application/pdf' });
+        } else if ((!blob.type || blob.type === 'application/octet-stream') && (lower.endsWith('.docx') || lower.endsWith('.doc'))) {
+          blob = new Blob([blob], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
+        }
+        setBlobRef(blob);
         const isPdf = blob.type === 'application/pdf' || lower.endsWith('.pdf');
         if (isPdf) {
           createdUrl = URL.createObjectURL(blob);
           setPdfUrl(createdUrl);
         } else {
-          const txt = await blob.text();
-          if (active) setTextContent(txt);
+          try {
+            const txt = await blob.text();
+            if (active) setTextContent(txt);
+          } catch {
+            if (active) setTextContent(`[Documento binario: ${item.fileName || 'archivo'}. Utiliza el botón Descargar para abrirlo.]`);
+          }
         }
       } catch {
         // Fallback to showing quote & description below
@@ -126,15 +135,17 @@ export const NormativaViewerModal: React.FC<NormativaViewerModalProps> = ({
         </div>
 
         <div className="p-4 overflow-y-auto custom-scroll space-y-3 flex-1 text-xs">
-          <div className="bg-slateBlueLight/40 border border-slateBlue/25 rounded-lg p-3 space-y-1">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slateBlue block">
-              Cita / Extracto de referencia
-            </span>
-            <p className="text-ink font-medium leading-relaxed">{item.quote}</p>
-            {item.description && (
-              <p className="text-[11px] text-inkMuted">{item.description}</p>
-            )}
-          </div>
+          {item.quote?.trim() && (
+            <div className="bg-slateBlueLight/40 border border-slateBlue/25 rounded-lg p-3 space-y-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slateBlue block">
+                Cita / Extracto de referencia
+              </span>
+              <p className="text-ink font-medium leading-relaxed">{item.quote}</p>
+              {item.description && (
+                <p className="text-[11px] text-inkMuted">{item.description}</p>
+              )}
+            </div>
+          )}
 
           {loading ? (
             <div className="py-10 flex items-center justify-center gap-2 text-inkMuted">
@@ -142,12 +153,41 @@ export const NormativaViewerModal: React.FC<NormativaViewerModalProps> = ({
               <span>Cargando documento almacenado en el navegador...</span>
             </div>
           ) : pdfUrl ? (
-            <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-              <iframe
-                src={pdfUrl}
-                title={item.fileName || item.title}
-                className="w-full h-[52vh]"
-              />
+            <div className="border border-slate-200 rounded-xl overflow-hidden bg-white p-6 text-center space-y-4">
+              <div className="w-12 h-12 rounded-full bg-slateBlueLight text-slateBlue flex items-center justify-center mx-auto">
+                <FileText className="w-6 h-6" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-ink">
+                  {item.fileName || item.title}
+                </h4>
+                <p className="text-xs text-inkMuted max-w-md mx-auto leading-relaxed">
+                  Los navegadores modernos bloquean la previsualización directa de archivos PDF incrustados por motivos de seguridad. Puedes descargarlo o abrirlo en una nueva pestaña.
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const w = window.open(pdfUrl, '_blank');
+                    if (!w) {
+                      handleDownload();
+                    }
+                  }}
+                  className="px-4 py-2 rounded-lg bg-slateBlue hover:bg-blue-900 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <FileText className="w-4 h-4" />
+                  <span>Abrir PDF en pestaña nueva</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownload}
+                  className="px-4 py-2 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Download className="w-4 h-4 text-salvia" />
+                  <span>Descargar al ordenador</span>
+                </button>
+              </div>
             </div>
           ) : textContent !== null ? (
             <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-ink bg-paper border border-slate-200 rounded-lg p-3.5 max-h-[52vh] overflow-y-auto custom-scroll">

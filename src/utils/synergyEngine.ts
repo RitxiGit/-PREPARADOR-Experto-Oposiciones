@@ -136,9 +136,10 @@ export const SYNERGY_CLUSTERS: SynergyClusterDef[] = [
 ];
 
 export function classifyTopicMacroBlock4(topic: TopicItem): MacroBlock4 {
-  const num = Number.parseInt(topic.number, 10);
-  const blockLower = (topic.block || '').toLowerCase();
-  const titleLower = (topic.title || '').toLowerCase();
+  const numStr = String(topic?.number ?? '01');
+  const num = Number.parseInt(numStr, 10);
+  const blockLower = String(topic?.block ?? '').toLowerCase();
+  const titleLower = String(topic?.title ?? '').toLowerCase();
 
   if (
     blockLower.includes('arte') ||
@@ -169,11 +170,11 @@ export function classifyTopicMacroBlock4(topic: TopicItem): MacroBlock4 {
 }
 
 function findClusterForTopic(topic: TopicItem): SynergyClusterDef {
-  const padded = topic.number.padStart(2, '0');
+  const padded = String(topic?.number ?? '01').padStart(2, '0');
   const byNumber = SYNERGY_CLUSTERS.find((c) => c.topicNumbers.includes(padded));
   if (byNumber) return byNumber;
 
-  const text = `${topic.block} ${topic.title}`.toLowerCase();
+  const text = `${String(topic?.block ?? '')} ${String(topic?.title ?? '')}`.toLowerCase();
   if (/arte|románic|gótic|renacim|barroc|neoclás|impresion|vanguardia/.test(text)) {
     return SYNERGY_CLUSTERS[4];
   }
@@ -200,10 +201,11 @@ export function getTopicSynergyInfo(
   allTopics: TopicItem[]
 ): TopicSynergyInfo {
   const cluster = findClusterForTopic(topic);
-  const padded = topic.number.padStart(2, '0');
+  const padded = String(topic?.number ?? '01').padStart(2, '0');
   const idxInCluster = cluster.topicNumbers.indexOf(padded);
 
-  const byNum = new Map(allTopics.map((t) => [t.number.padStart(2, '0'), t]));
+  const safeAll = Array.isArray(allTopics) ? allTopics : [];
+  const byNum = new Map(safeAll.map((t) => [String(t?.number ?? '01').padStart(2, '0'), t]));
   const candidateNeighbors: TopicItem[] = [];
 
   if (idxInCluster >= 0) {

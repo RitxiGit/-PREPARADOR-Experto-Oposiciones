@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Download, RotateCcw, Upload } from 'lucide-react';
+import { BookOpen, Download, RotateCcw, Upload } from 'lucide-react';
 import type { ScreenId, SpecialtyId } from '../types';
 
 interface HeaderProps {
@@ -44,39 +44,43 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="no-print sticky top-0 z-50 bg-[#FAF9F6]/95 backdrop-blur border-b border-slate-200 shadow-xs">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-2.5">
-        <div className="flex items-center justify-between gap-3 mb-2">
+    <header className="no-print md:sticky md:top-0 z-50 bg-[#FAF9F6]/95 backdrop-blur border-b border-slate-200 shadow-xs">
+      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5">
+        <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2">
           <button
             type="button"
             onClick={() => onSelectScreen(1)}
-            className="flex items-center gap-2.5 text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slateBlue rounded-lg cursor-pointer"
+            className="flex items-center gap-2 sm:gap-2.5 text-left min-w-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slateBlue rounded-lg cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-lg bg-slateBlue flex items-center justify-center text-white font-bold text-sm shadow-xs shrink-0">
-              ON
+            <div className="w-8 h-8 rounded-lg overflow-hidden bg-slateBlue flex items-center justify-center shadow-xs shrink-0 border border-slate-200">
+              <img
+                src="/src/assets/images/educational_app_logo_1796202218006.jpg"
+                alt="Logo educativo"
+                className="w-full h-full object-cover"
+              />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-1.5">
-                <span className="font-bold text-base tracking-tight text-ink whitespace-nowrap">
+                <span className="font-bold text-sm sm:text-base tracking-tight text-ink whitespace-nowrap">
                   OpoNavarra
                 </span>
-                <span className="text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-inkMuted whitespace-nowrap">
+                <span className="text-[11px] sm:text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-inkMuted whitespace-nowrap">
                   Studio
                 </span>
               </div>
-              <p className="text-[11px] text-inkMuted leading-none mt-0.5">
+              <p className="text-[10.5px] sm:text-[11px] text-inkMuted leading-none mt-0.5 truncate">
                 Geografía e Historia (Secundaria) · Cuaderno de Rendimiento
               </p>
             </div>
           </button>
 
-          <div className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 flex-wrap justify-end">
             {/* Exportar Copia JSON */}
             <button
               type="button"
               onClick={onExportJson}
               title="Descargar copia de seguridad en archivo JSON"
-              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-salvia shrink-0" />
               <span className="hidden sm:inline">Exportar Copia</span>
@@ -94,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => jsonInputRef.current?.click()}
               title="Restaurar copia de seguridad desde un archivo JSON"
-              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-slateBlue shrink-0" />
               <span className="hidden sm:inline">Importar</span>
@@ -128,7 +132,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setConfirmingReset(true)}
                 title="Restaurar datos por defecto"
-                className="p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer"
+                className="min-h-[38px] min-w-[38px] md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer flex items-center justify-center"
                 aria-label="Restaurar datos por defecto"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -139,7 +143,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         <nav
           aria-label="Navegación principal de pantallas"
-          className="flex items-center gap-1.5 overflow-x-auto pb-1 custom-scroll text-xs font-semibold"
+          className="flex flex-wrap md:flex-nowrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold"
         >
           {SCREEN_TABS.map((tab) => {
             const isActive = activeScreen === tab.id;
@@ -148,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
                 key={tab.id}
                 type="button"
                 onClick={() => onSelectScreen(tab.id)}
-                className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slateBlue cursor-pointer ${
+                className={`whitespace-nowrap px-2.5 sm:px-3 py-2 md:py-1.5 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slateBlue cursor-pointer ${
                   isActive
                     ? 'bg-slateBlue text-white shadow-xs'
                     : 'bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60'

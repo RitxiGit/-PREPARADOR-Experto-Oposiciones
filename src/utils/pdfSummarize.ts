@@ -154,19 +154,9 @@ export async function summarizePdfIntoTopicBoxes(params: {
   normativaList: string[];
   fallbackNumber?: string;
   existingBlocks?: string[];
+  mode?: 'full' | 'summary';
 }): Promise<SummarizedTopicPayload> {
-  const isPdf =
-    params.file.type === 'application/pdf' ||
-    params.fileName.toLowerCase().endsWith('.pdf');
-
-  let pdfBase64: string | undefined;
-  let plainText: string | undefined;
-
-  if (isPdf) {
-    pdfBase64 = await blobToBase64(params.file);
-  } else {
-    plainText = await params.file.text();
-  }
+  const { pdfBase64, plainText } = await preparePdfFilePayload(params.file, params.fileName);
 
   return safePostApiJson<SummarizedTopicPayload>(
     '/api/gemini/summarize-topic-pdf',
@@ -178,9 +168,107 @@ export async function summarizePdfIntoTopicBoxes(params: {
       normativaList: params.normativaList,
       fallbackNumber: params.fallbackNumber,
       existingBlocks: params.existingBlocks,
+      mode: params.mode ?? 'summary',
     },
-    'Error al resumir el PDF con IA.'
+    params.mode === 'full'
+      ? 'Error al volcar el contenido íntegro del PDF con IA.'
+      : 'Error al resumir el PDF con IA.'
   );
+}
+
+export type PdfBoxTarget = 'intro' | 'body' | 'conclusion' | 'mnemonics';
+
+export interface ExtractPdfSingleBoxResponse {
+  box: PdfBoxTarget;
+  content?: string;
+  topicNumber?: string;
+  topicTitle?: string;
+  block?: string;
+  normativaCode?: string;
+  aulaApplication?: string;
+  tribunalTip?: string;
+  mnemonics?: Array<{ title: string; detail: string }>;
+}
+
+export async function preparePdfFilePayload(
+  file: Blob,
+  fileName: string
+): Promise<{ pdfBase64?: string; plainText?: string }> {
+  const isPdf =
+    file.type === 'application/pdf' ||
+    fileName.toLowerCase().endsWith('.pdf');
+
+  if (isPdf) {
+    return { pdfBase64: await blobToBase64(file) };
+  }
+  return { plainText: await file.text() };
+}
+
+export async function extractPdfSingleBoxWithAi(params: {
+  box: PdfBoxTarget;
+  fileName: string;
+  pdfBase64?: string;
+  plainText?: string;
+  specialty: string;
+  normativaList: string[];
+  fallbackNumber?: string;
+  existingBlocks?: string[];
+}): Promise<ExtractPdfSingleBoxResponse> {
+  const retryDelaysMs = [2000, 4000, 8000];
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
+    const response = await fetch('/api/gemini/extract-pdf-box', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+
+    const rawText = await response.text();
+    if (rawText.trimStart().startsWith('<')) {
+      if ((response.status === 503 || response.status === 429) && attempt < retryDelaysMs.length) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+        continue;
+      }
+      throw new Error(
+        'El endpoint de IA devolvió una página HTML en lugar de JSON. Recarga la aplicación o reduce el tamaño del PDF adjunto.'
+      );
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = cleanAndParseJsonText<Record<string, unknown>>(rawText);
+    } catch (err: unknown) {
+      if ((response.status === 503 || response.status === 429) && attempt < retryDelaysMs.length) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(`Error al extraer la caja del PDF (HTTP ${response.status})`);
+      }
+      throw err instanceof Error ? err : new Error('Respuesta JSON no válida al extraer el PDF.');
+    }
+
+    if (response.ok) {
+      return parsed as unknown as ExtractPdfSingleBoxResponse;
+    }
+
+    const errMsg =
+      typeof parsed.error === 'string' && parsed.error.trim()
+        ? parsed.error
+        : `Error al extraer la caja del PDF (HTTP ${response.status})`;
+    lastError = new Error(errMsg);
+
+    const retryable = response.status === 503 || response.status === 429;
+    const serverExhausted = parsed.retryExhausted === true;
+    if (retryable && !serverExhausted && attempt < retryDelaysMs.length) {
+      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+      continue;
+    }
+    throw lastError;
+  }
+
+  throw lastError ?? new Error('No se pudo extraer la caja del PDF con IA.');
 }
 
 export async function overwriteTopicWithAi(params: {
@@ -363,5 +451,20 @@ export async function auditTopicNormativaWithAi(params: {
       uploadedLawPdfs,
     },
     'No se pudo auditar el borrador frente a la normativa foral.'
+  );
+}
+
+export async function polishDictationWithAi(params: {
+  rawText: string;
+  contextLabel?: string;
+  topicNumber?: string;
+  topicTitle?: string;
+  block?: string;
+  asHtml?: boolean;
+}): Promise<{ polishedText: string }> {
+  return safePostApiJson<{ polishedText: string }>(
+    '/api/gemini/polish-dictation',
+    params,
+    'No se pudo redactar el dictado con IA.'
   );
 }

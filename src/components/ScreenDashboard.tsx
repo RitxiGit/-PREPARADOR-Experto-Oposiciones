@@ -148,13 +148,14 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     const q = searchQuery.trim().toLowerCase();
     const baseList = selectionScope === 'selected' ? selectedTopics : topics;
     return baseList.filter((topic) => {
+      if (!topic) return false;
       const matchesStatus = statusFilter === 'all' || topic.status === statusFilter;
       if (!matchesStatus) return false;
       if (!q) return true;
       return (
-        topic.number.toLowerCase().includes(q) ||
-        topic.title.toLowerCase().includes(q) ||
-        topic.block.toLowerCase().includes(q)
+        String(topic.number ?? '').toLowerCase().includes(q) ||
+        String(topic.title ?? '').toLowerCase().includes(q) ||
+        String(topic.block ?? '').toLowerCase().includes(q)
       );
     });
   }, [selectionScope, selectedTopics, topics, searchQuery, statusFilter]);
@@ -224,11 +225,17 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           if (files.length === 1 && parsedFromJson.length > 1 && onLoadTopicsFromJson) {
             const jsonBlobId = `src-json-master-${Date.now()}`;
             await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
+            await savePdfBlob('master-guide', file, file.name, 'master-guide');
             onLoadTopicsFromJson(parsedFromJson, file.name, sizeLabel);
             setSelectionScope('all');
             setViewMode('blocks');
+            const developedCount = parsedFromJson.filter(
+              (t) => t.status === 'ready' && (t.intro || t.body || t.conclusion)
+            ).length;
             setImportSuccess(
-              `Cargados ${parsedFromJson.length} temas desde "${file.name}" con sus números, títulos reales y contenidos agrupados por bloques.`
+              developedCount > 0
+                ? `Cargados ${parsedFromJson.length} temas desde "${file.name}" (${developedCount} con esquema sintetizado en Cajas 1, 2 y 3).`
+                : `Cargados ${parsedFromJson.length} temas desde "${file.name}" con sus números, títulos reales y contenidos agrupados por bloques.`
             );
             return;
           }
@@ -391,7 +398,9 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         ? 'bg-amberLight text-amberAlert'
         : 'bg-slate-200/70 text-inkMuted';
 
-    const primaryPdf = topic.sources[0];
+    const safeSources = Array.isArray(topic.sources) ? topic.sources : [];
+    const safeMnemonics = Array.isArray(topic.mnemonics) ? topic.mnemonics : [];
+    const primaryPdf = safeSources[0];
     const pdfLinkLabel = topic.pdfStartPage
       ? `PDF pág. ${topic.pdfStartPage}`
       : primaryPdf
@@ -449,7 +458,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
             </h3>
           </button>
           <p className="text-[11px] text-inkMuted mt-1 leading-snug">
-            {totalWords} palabras · {topic.mnemonics.length} esquemas · {topic.block}
+            {totalWords} palabras · {safeMnemonics.length} esquemas · {topic.block || 'Bloque General'}
           </p>
         </div>
 
@@ -567,7 +576,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         )}
 
         {/* 4 Tarjetas de Contadores Clave */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
               Temas Elegidos
@@ -720,7 +729,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-            <div className="flex items-center gap-1 bg-paperDark p-1 rounded-lg border border-slate-200/70 text-[11px]">
+            <div className="flex flex-wrap items-center gap-1 bg-paperDark p-1 rounded-lg border border-slate-200/70 text-[11px] w-full sm:w-auto">
               {(
                 [
                   { id: 'all', label: 'Todos los estados' },
@@ -733,7 +742,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                   key={tab.id}
                   type="button"
                   onClick={() => setStatusFilter(tab.id)}
-                  className={`px-2.5 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  className={`px-2.5 py-1.5 sm:py-1 rounded-md font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     statusFilter === tab.id
                       ? 'bg-white text-ink shadow-xs'
                       : 'text-inkMuted hover:text-ink'
@@ -744,14 +753,14 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               ))}
             </div>
 
-            <div className="relative">
+            <div className="relative w-full sm:w-auto">
               <Search className="w-3.5 h-3.5 text-inkMuted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filtrar por número, bloque o palabra..."
-                className="text-xs bg-paper border border-slate-200 rounded-md pl-7 pr-2.5 py-1.5 focus:outline-none focus:border-slateBlue w-60"
+                className="text-xs bg-paper border border-slate-200 rounded-md pl-7 pr-2.5 py-1.5 focus:outline-none focus:border-slateBlue w-full sm:w-60"
               />
             </div>
           </div>
