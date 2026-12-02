@@ -54,7 +54,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <div className="w-8 h-8 rounded-lg overflow-hidden bg-slateBlue flex items-center justify-center shadow-xs shrink-0 border border-slate-200">
               <img
-                src="./public/logoEdu.png"
+                src="./logoEdu.png"
                 alt="Logo educativo"
                 className="w-full h-full object-cover"
               />
