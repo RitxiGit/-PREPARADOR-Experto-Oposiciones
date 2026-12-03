@@ -319,6 +319,7 @@ interface RichTextEditorProps {
   onSave: () => void;
   placeholder?: string;
   minHeightClass?: string;
+  scrollClass?: string;
   accentColor?: 'blue' | 'salvia';
   baseFontSize?: FontSizeOption;
   onBaseFontSizeChange?: (size: FontSizeOption) => void;
@@ -332,6 +333,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   onSave,
   placeholder = 'Escribe aquí...',
   minHeightClass = 'min-h-[120px]',
+  scrollClass = '',
   accentColor = 'blue',
   baseFontSize = '14px',
   onBaseFontSizeChange,
@@ -749,8 +751,8 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
         </div>
       )}
 
-      {/* Área editable con soporte de formato */}
-      <div className="relative">
+      {/* Área editable con soporte de formato y scroll interno */}
+      <div className={`relative ${scrollClass}`}>
         {isEmpty && (
           <div className="pointer-events-none absolute top-3 left-3 right-3 text-[13px] font-serif text-slate-400 whitespace-pre-line">
             {placeholder}

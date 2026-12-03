@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { Header } from './components/Header';
-import { MilestoneBanner } from './components/MilestoneBanner';
-import { PdfBookmarkModal } from './components/PdfBookmarkModal';
+import { MilestoneBanner, type MilestoneNotice } from './components/MilestoneBanner';
 import { ScreenBlankSheet } from './components/ScreenBlankSheet';
 import { ScreenDashboard } from './components/ScreenDashboard';
 import { ScreenDiagnostic } from './components/ScreenDiagnostic';
@@ -707,10 +706,7 @@ function loadSavedState(): AppState {
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadSavedState());
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [pdfModalTarget, setPdfModalTarget] = useState<{
-    topicId: string;
-    sourceId?: string | null;
-  } | null>(null);
+  const [milestoneNotice, setMilestoneNotice] = useState<MilestoneNotice | null>(null);
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
 
@@ -720,6 +716,13 @@ export default function App() {
     const timer = window.setTimeout(() => setSyncNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [syncNotice]);
+
+  // Auto-dismiss milestone notices after 5 seconds
+  useEffect(() => {
+    if (!milestoneNotice) return;
+    const timer = window.setTimeout(() => setMilestoneNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [milestoneNotice]);
 
   useEffect(() => {
     const timestamped: AppState = { ...state, lastUpdatedAt: Date.now() };
@@ -1019,6 +1022,84 @@ export default function App() {
     }));
   }, []);
 
+  const handleBatchSetTopicsSelected = useCallback(
+    (topicIds: string[], selected: boolean) => {
+      if (topicIds.length === 0) return;
+      const idSet = new Set(topicIds);
+      setState((prev) => ({
+        ...prev,
+        topics: prev.topics.map((t) => (idSet.has(t.id) ? { ...t, selected } : t)),
+      }));
+    },
+    []
+  );
+
+  const handleToggleTopicStudied = useCallback((topicId: string) => {
+    const prev = stateRef.current;
+    const targetTopic = prev.topics.find((t) => t.id === topicId);
+    if (!targetTopic) return;
+
+    const safeTarget = Math.max(1, prev.tribunal.targetTopics || 1);
+    const prevReadyCount = prev.topics.filter(
+      (t) => t.selected && t.status === 'ready'
+    ).length;
+
+    const hasDraftText =
+      stripHtmlToPlainText(
+        `${targetTopic.intro}\n${targetTopic.body}\n${targetTopic.conclusion}`
+      ).trim().length > 180;
+
+    const nextStatus: TopicItem['status'] =
+      targetTopic.status === 'ready'
+        ? hasDraftText
+          ? 'drafting'
+          : 'pending'
+        : 'ready';
+
+    const nextTopics = prev.topics.map((t) =>
+      t.id === topicId
+        ? {
+            ...t,
+            status: nextStatus,
+            lastStudiedDaysAgo: nextStatus === 'ready' ? 0 : t.lastStudiedDaysAgo,
+            lastModified: 'ahora',
+          }
+        : t
+    );
+
+    const nextReadyCount = nextTopics.filter(
+      (t) => t.selected && t.status === 'ready'
+    ).length;
+
+    const nextState: AppState = {
+      ...prev,
+      topics: nextTopics,
+    };
+    stateRef.current = nextState;
+    writeStateToStorage(nextState);
+    setState(nextState);
+
+    if (nextStatus === 'ready' && nextReadyCount > prevReadyCount) {
+      const prevExactPct = (prevReadyCount / safeTarget) * 100;
+      const nextExactPct = (nextReadyCount / safeTarget) * 100;
+      const roundedNextPct = Math.round(nextExactPct);
+      const milestones: Array<25 | 50 | 75 | 100> = [100, 75, 50, 25];
+      const reached = milestones.find(
+        (m) => roundedNextPct === m || (prevExactPct < m && nextExactPct >= m)
+      );
+      if (reached) {
+        setMilestoneNotice({
+          id: `milestone-${reached}-${Date.now()}`,
+          percent: reached,
+          message:
+            reached === 100
+              ? `¡Objetivo alcanzado: 100 % completado (${nextReadyCount} de ${safeTarget} temas estudiados)!`
+              : `¡Hito alcanzado: ${reached} % de tu objetivo completado (${nextReadyCount} de ${safeTarget} temas estudiados)!`,
+        });
+      }
+    }
+  }, []);
+
   const handleChangeTopicTanda = useCallback(
     (topicId: string, tanda: 1 | 2 | 3 | 4) => {
       setState((prev) => ({
@@ -1258,98 +1339,9 @@ export default function App() {
     }));
   }, []);
 
-  const handleDismissMilestone = useCallback((milestoneId: string) => {
-    setState((prev) => ({
-      ...prev,
-      dismissedMilestones: prev.dismissedMilestones.includes(milestoneId)
-        ? prev.dismissedMilestones
-        : [...prev.dismissedMilestones, milestoneId],
-    }));
+  const handleDismissMilestone = useCallback(() => {
+    setMilestoneNotice(null);
   }, []);
-
-  const handleUpsertTopicsFromPdf = useCallback(
-    (importedTopics: TopicItem[]) => {
-      setState((prev) => {
-        const nextTopics = [...prev.topics];
-
-        for (const imp of importedTopics) {
-          const existingIdx = nextTopics.findIndex((t) => t.number === imp.number);
-          if (existingIdx >= 0) {
-            const existing = nextTopics[existingIdx];
-            const existingVersions = [...(existing.versions ?? [])];
-            const hasPriorText =
-              stripHtmlToPlainText(existing.intro).trim().length > 0 ||
-              stripHtmlToPlainText(existing.body).trim().length > 0 ||
-              stripHtmlToPlainText(existing.conclusion).trim().length > 0;
-            const alreadySaved = existingVersions.some(
-              (v) =>
-                v.intro === existing.intro &&
-                v.body === existing.body &&
-                v.conclusion === existing.conclusion
-            );
-
-            if (hasPriorText && !alreadySaved) {
-              existingVersions.push({
-                id: `ver-prev-${Date.now()}-${existing.number}`,
-                label: `v${existingVersions.length + 1} · Borrador previo`,
-                createdAt: new Date().toLocaleString('es-ES', {
-                  day: '2-digit',
-                  month: '2-digit',
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }),
-                intro: existing.intro,
-                body: existing.body,
-                conclusion: existing.conclusion,
-              });
-            }
-
-            const newAiVersions = (imp.versions ?? []).map((v, idx) => ({
-              ...v,
-              label: `v${existingVersions.length + idx + 1} · Resumen IA Normativa`,
-            }));
-
-            nextTopics[existingIdx] = {
-              ...existing,
-              title: imp.title || existing.title,
-              block: imp.block || existing.block,
-              status: imp.status,
-              selected: importedTopics.length <= 5 ? true : existing.selected,
-              normativaCode: imp.normativaCode || existing.normativaCode,
-              aulaApplication: imp.aulaApplication || existing.aulaApplication,
-              tribunalTip: imp.tribunalTip || existing.tribunalTip,
-              intro: imp.intro,
-              body: imp.body,
-              conclusion: imp.conclusion,
-              jsonContent: imp.jsonContent ?? existing.jsonContent,
-              versions: [...existingVersions, ...newAiVersions],
-              mnemonics: imp.mnemonics.length > 0 ? imp.mnemonics : existing.mnemonics,
-              sources: [...imp.sources, ...existing.sources],
-              pdfStartPage: imp.pdfStartPage ?? existing.pdfStartPage,
-              lastModified: 'ahora',
-            };
-          } else {
-            nextTopics.push(imp);
-          }
-        }
-
-        nextTopics.sort((a, b) => Number(a.number) - Number(b.number));
-        const nextTotal = Math.max(prev.tribunal.totalTopics, nextTopics.length);
-        const next = {
-          ...prev,
-          topics: nextTopics,
-          tribunal:
-            nextTotal !== prev.tribunal.totalTopics
-              ? { ...prev.tribunal, totalTopics: nextTotal }
-              : prev.tribunal,
-        };
-        stateRef.current = next;
-        writeStateToStorage(next);
-        return next;
-      });
-    },
-    []
-  );
 
   const handleOptimizeBlock = useCallback(
     (blockName: string) => {
@@ -1824,13 +1816,10 @@ export default function App() {
           </div>
         )}
 
-        {(state.activeScreen === 1 || state.activeScreen === 2 || state.activeScreen === 3) && (
+        {milestoneNotice && (
           <div className="no-print">
             <MilestoneBanner
-              topics={state.topics}
-              targetTopics={state.tribunal.targetTopics}
-              streakDays={state.streakDays}
-              dismissedMilestones={state.dismissedMilestones}
+              notice={milestoneNotice}
               onDismiss={handleDismissMilestone}
             />
           </div>
@@ -1864,6 +1853,8 @@ export default function App() {
             normativa={state.normativa}
             completedMilestones={state.completedReviewMilestones}
             onToggleTopicSelection={handleToggleTopicSelection}
+            onBatchSetTopicsSelected={handleBatchSetTopicsSelected}
+            onToggleTopicStudied={handleToggleTopicStudied}
             onChangeTopicTanda={handleChangeTopicTanda}
             onUpdateAulaApplication={handleUpdateAulaApplication}
             onToggleMilestone={handleToggleMilestone}
@@ -1879,17 +1870,12 @@ export default function App() {
           <ScreenDashboard
             topics={state.topics}
             tribunal={state.tribunal}
-            normativa={state.normativa}
             reviewSessionsCount={state.reviewSessionsCount}
             streakDays={state.streakDays}
             onOpenTopic={handleOpenTopicWorkspace}
             onStartBlankSheet={handleStartBlankSheet}
-            onOpenPdfModal={(topicId, sourceId) =>
-              setPdfModalTarget({ topicId, sourceId })
-            }
-            onUpsertTopicsFromPdf={handleUpsertTopicsFromPdf}
-            onLoadTopicsFromJson={handleLoadTopicsFromJson}
             onToggleTopicSelection={handleToggleTopicSelection}
+            onToggleTopicStudied={handleToggleTopicStudied}
             onOptimizeBlock={handleOptimizeBlock}
           />
         )}
@@ -1901,15 +1887,11 @@ export default function App() {
             specialty={state.tribunal.specialty}
             normativa={state.normativa}
             uploadedGuideName={state.tribunal.uploadedGuideName}
-            uploadedGuideSize={state.tribunal.uploadedGuideSize}
             onSelectTopic={(topicId) =>
               setState((prev) => ({ ...prev, activeTopicId: topicId }))
             }
             onUpdateTopic={handleUpdateTopic}
             onSaveNow={handleSaveNow}
-            onOpenPdfModal={(topicId, sourceId) =>
-              setPdfModalTarget({ topicId, sourceId })
-            }
             onBackToDashboard={() => handleSelectScreen(3)}
             onGoToBlankSheet={handleStartBlankSheet}
           />
@@ -1929,20 +1911,6 @@ export default function App() {
           />
         )}
       </main>
-
-      {pdfModalTarget && (() => {
-        const modalTopic = state.topics.find((t) => t.id === pdfModalTarget.topicId);
-        if (!modalTopic) return null;
-        return (
-          <PdfBookmarkModal
-            topic={modalTopic}
-            initialSourceId={pdfModalTarget.sourceId}
-            masterGuideName={state.tribunal.uploadedGuideName}
-            onUpdateTopic={handleUpdateTopic}
-            onClose={() => setPdfModalTarget(null)}
-          />
-        );
-      })()}
     </div>
   );
 }

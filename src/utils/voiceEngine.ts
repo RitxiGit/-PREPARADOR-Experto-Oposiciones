@@ -450,6 +450,14 @@ export function useSpeechDictation() {
   }, []);
 
   useEffect(() => {
+    if (!dictationError) return;
+    const timer = window.setTimeout(() => {
+      setDictationError(null);
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [dictationError]);
+
+  useEffect(() => {
     return () => {
       shouldKeepListeningRef.current = false;
       clearRestartTimer();

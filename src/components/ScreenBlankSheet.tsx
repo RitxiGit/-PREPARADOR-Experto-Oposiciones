@@ -12,7 +12,6 @@ import {
   Lock,
   Pause,
   Play,
-  Printer,
   RotateCcw,
   Save,
   Sparkles,
@@ -22,7 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import type { AiCompareResult, BlankSheetSession, TopicItem } from '../types';
-import { downloadBlankSheetAsDocx, downloadBlankSheetAsTxt } from '../utils/exporters';
+import { downloadBlankSheetAsDocx, downloadBlankSheetAsPdf } from '../utils/exporters';
 import { requestAiCompareRecall } from '../utils/pdfSummarize';
 import { countWords, evaluateRecallLocally } from '../utils/probability';
 import { RichTextEditor, SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
@@ -286,14 +285,15 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     }
   };
 
-  const handleDownloadTxt = () => {
-    downloadBlankSheetAsTxt(blankSheet.titleText, blankSheet.recallText);
-    setSheetNotice('Archivo de texto (.txt) descargado correctamente.');
-  };
-
-  const handlePrint = () => {
+  const handleDownloadPdf = () => {
     onSaveNow();
-    window.print();
+    downloadBlankSheetAsPdf(
+      blankSheet.titleText || `Tema ${activeTopic.number}: ${activeTopic.title}`,
+      blankSheet.recallText,
+      specialtyLabel,
+      blankSheet.isComparing ? displayedRetention : undefined
+    );
+    setSheetNotice('Documento PDF descargado correctamente.');
   };
 
   const handleInsertExamTemplate = () => {
@@ -563,20 +563,11 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
 
               <button
                 type="button"
-                onClick={handleDownloadTxt}
-                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <FileDown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                <span>Texto (.txt)</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handlePrint}
+                onClick={handleDownloadPdf}
                 className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
-                <Printer className="w-3.5 h-3.5 shrink-0" />
-                <span>Imprimir / PDF</span>
+                <FileDown className="w-3.5 h-3.5 shrink-0" />
+                <span>Descargar PDF</span>
               </button>
             </div>
           </div>
@@ -875,34 +866,6 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
         onStopAudio={speechReader.stop}
         onCycleRate={cycleSpeechRate}
       />
-
-      {/* Versión optimizada para impresión en papel o guardar como PDF */}
-      <div className="hidden print-only-sheet font-serif text-sm leading-relaxed text-slate-900 space-y-4">
-        <div className="border-b-2 border-slate-300 pb-2 flex justify-between items-baseline gap-4">
-          <div>
-            <h1 className="font-sans text-base font-bold text-slate-900">
-              {blankSheet.titleText || `Tema ${activeTopic.number}: ${activeTopic.title}`}
-            </h1>
-            <p className="font-sans text-xs text-slate-600">
-              Folio en Blanco (Evocación Activa) · {specialtyLabel}
-            </p>
-          </div>
-          <div className="text-right font-sans text-xs text-slate-600">
-            <div>{new Date().toLocaleDateString('es-ES')}</div>
-            <div>{recallWordCount} palabras</div>
-          </div>
-        </div>
-
-        <div className="pt-1">
-          <SafeRichTextView value={blankSheet.recallText} />
-        </div>
-
-        {blankSheet.isComparing && (
-          <div className="pt-3 border-t border-slate-300 font-sans text-xs text-slate-700">
-            <strong>Índice de retención estimado:</strong> {displayedRetention}%
-          </div>
-        )}
-      </div>
     </>
   );
 };

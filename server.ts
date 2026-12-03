@@ -3,7 +3,7 @@ import express from 'express';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, ThinkingLevel, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import { GoogleGenAI, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -85,25 +85,52 @@ function sanitizeConfigForModel(
   return rest;
 }
 
+const DEFAULT_AI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 8000];
+
+function buildCanonicalNormativaReference(
+  customLines: string
+): string {
+  return `MARCO NORMATIVO OFICIAL DE REFERENCIA OBLIGATORIA (verifica citas, artículos, encuadre curricular y terminología actualizada; señala si el borrador cita leyes derogadas como LOMCE o LOE sin actualizar):
+- ESTATAL VIGENTE:
+  * LOMLOE (Ley Orgánica 3/2020, de 29 de diciembre, que modifica la LOE 2/2006): enfoque competencial, Perfil de salida, competencias específicas, criterios de evaluación, saberes básicos y Situaciones de Aprendizaje.
+  * Ley Orgánica 3/2022, de 31 de marzo, de ordenación e integración de la Formación Profesional (si el texto alude a cualificaciones, itinerarios o marco competencial profesional).
+  * RD 217/2022 (ordenación y enseñanzas mínimas de ESO) y RD 243/2022 (Bachillerato).
+  * RD 659/2023, de 18 de julio, por el que se desarrolla la ordenación del Sistema de Formación Profesional (referencia obligada cuando proceda o como contraste normativo vigente).
+- COMUNIDAD FORAL DE NAVARRA:
+  * Decreto Foral 67/2022 (Currículo de la ESO en la Comunidad Foral de Navarra) y Decreto Foral 68/2022 (Currículo de Bachillerato en Navarra).
+  * Orden Foral 64/2022 (Evaluación continua, formativa y competencial en Navarra).
+  * Decreto Foral 72/2021 (Inclusión educativa, Diseño Universal para el Aprendizaje - DUA y CREENA).
+  * LORAFNA (Ley Orgánica 13/1982, de Reintegración y Amejoramiento del Régimen Foral de Navarra).
+- NORMATIVA ESPECÍFICA CARGADA / ACTIVA POR EL OPOSITOR:
+${customLines}`;
+}
+
+function countPlainWordsAndChars(htmlOrText: unknown): { words: number; chars: number } {
+  const plain = String(htmlOrText ?? '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!plain) return { words: 0, chars: 0 };
+  const words = plain.split(/\s+/).filter(Boolean).length;
+  return { words, chars: plain.length };
+}
+
 async function generateContentWithRetry(
   ai: GoogleGenAI,
   params: Omit<GenerateContentParameters, 'model'> & { model?: string },
   options?: RetryOptions
 ): Promise<GenerateContentResponse> {
-  const primaryModel = params.model ?? 'gemini-4-hydrogen';
-  const fallbackModel = options?.fallbackModel ?? 'gemini-3.1-flash-lite';
-  const retryDelaysMs = options?.retryDelaysMs ?? [600, 1200];
+  const primaryModel = params.model ?? DEFAULT_AI_MODEL;
+  const fallbackModel = options?.fallbackModel ?? DEFAULT_AI_MODEL;
+  const retryDelaysMs = options?.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
   const attemptPlan: Array<{ model: string; delayAfterFailMs: number }> = [];
   for (const delay of retryDelaysMs) {
     attemptPlan.push({ model: primaryModel, delayAfterFailMs: delay });
   }
-  if (fallbackModel && fallbackModel !== primaryModel) {
-    attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 2000 });
-    attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 0 });
-  } else {
-    attemptPlan.push({ model: primaryModel, delayAfterFailMs: 0 });
-  }
+  attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 0 });
 
   let lastError: unknown;
   for (let i = 0; i < attemptPlan.length; i += 1) {
@@ -128,39 +155,111 @@ async function generateContentWithRetry(
   throw lastError;
 }
 
+function sendGeminiErrorResponse(
+  res: express.Response,
+  error: unknown,
+  fallbackMessage: string,
+  routeLabel: string
+) {
+  const message = error instanceof Error ? error.message : fallbackMessage;
+  console.error(`Error in ${routeLabel}:`, message);
+  const status = isRetryableGeminiError(error) ? 503 : 500;
+  res.status(status).json({ error: message, retryExhausted: true });
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '60mb' }));
 
   app.post('/api/gemini/feedback', async (req, res) => {
     try {
-      const { topicNumber, topicTitle, specialty, intro, body, conclusion, normativaList } = req.body ?? {};
+      const {
+        topicNumber,
+        topicTitle,
+        block,
+        specialty,
+        intro,
+        body,
+        conclusion,
+        normativaList,
+        activeNormativas,
+        uploadedLawTexts,
+        uploadedLawPdfs,
+      } = req.body ?? {};
       if (!topicTitle) {
         res.status(400).json({ error: 'Falta el título del tema para analizar.' });
         return;
       }
 
       const ai = getAiClient();
+      const customNormativaLines =
+        Array.isArray(activeNormativas) && activeNormativas.length > 0
+          ? activeNormativas
+              .map(
+                (n: { code?: string; title?: string; description?: string; quote?: string }) =>
+                  `  * ${n.code ?? ''}${n.title ? ` (${n.title})` : ''}: ${n.description ?? ''} ${n.quote ? `| Cita clave: ${n.quote}` : ''}`
+              )
+              .join('\n')
+          : Array.isArray(normativaList) && normativaList.length > 0
+            ? normativaList.map((c: unknown) => `  * ${String(c)}`).join('\n')
+            : '  * DF 67/2022, OF 64/2022, DF 72/2021';
+
+      const parts: Array<
+        { inlineData: { mimeType: string; data: string } } | { text: string }
+      > = [];
+
+      if (Array.isArray(uploadedLawPdfs)) {
+        for (const pdf of uploadedLawPdfs.slice(0, 2)) {
+          if (pdf?.base64) {
+            parts.push({
+              inlineData: {
+                mimeType: 'application/pdf',
+                data: String(pdf.base64),
+              },
+            });
+          }
+        }
+      }
+
+      if (Array.isArray(uploadedLawTexts) && uploadedLawTexts.length > 0) {
+        const docsText = uploadedLawTexts
+          .slice(0, 4)
+          .map(
+            (d: { fileName?: string; content?: string }) =>
+              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 25000)}`
+          )
+          .join('\n\n');
+        if (docsText.trim()) {
+          parts.push({
+            text: `DOCUMENTOS NORMATIVOS SUBIDOS COMO REFERENCIA:\n${docsText}`,
+          });
+        }
+      }
+
       const prompt = `Actúa como miembro experto de un tribunal de oposiciones docentes de Geografía e Historia (Secundaria) en la Comunidad Foral de Navarra.
-Evalúa el siguiente borrador de tema de oposición para la especialidad "${specialty ?? 'Geografía e Historia (Secundaria)'}":
+Evalúa rigurosamente el siguiente borrador de tema para "${specialty ?? 'Geografía e Historia (Secundaria)'}" (Bloque: ${block ?? 'Geografía e Historia'}), contrastando explícitamente sus citas legales, su encuadre curricular y su terminología técnica/normativa frente a la legislación estatal y foral vigente cargada.
 
 TEMA ${topicNumber ?? ''}: ${topicTitle}
-NORMATIVA FORAL VERIFICADA POR EL OPOSITOR: ${Array.isArray(normativaList) ? normativaList.join(', ') : 'DF 67/2022, OF 64/2022, DF 72/2021'}
+
+${buildCanonicalNormativaReference(customNormativaLines)}
 
 [CAJA 1 - INTRODUCCIÓN]
-${intro ?? ''}
+${intro ?? '(vacía)'}
 
 [CAJA 2 - DESARROLLO]
-${body ?? ''}
+${body ?? '(vacía)'}
 
 [CAJA 3 - CONCLUSIÓN Y TRASPOSICIÓN DIDÁCTICA EN NAVARRA]
-${conclusion ?? ''}
+${conclusion ?? '(vacía)'}
 
-Proporciona feedback conciso, riguroso y práctico en español adaptado a los criterios de corrección de Navarra (enfoque competencial LOMLOE/DF 67/2022, Situaciones de Aprendizaje, rigor científico y extensión óptima de ~750 palabras para examen escrito en 2 caras).`;
+INSTRUCCIONES DE EVALUACIÓN:
+- Verifica que todas las citas normativas (LOMLOE, LO 3/2022, RD 659/2023, DF 67/2022, OF 64/2022, DF 72/2021 y normas activas/subidas) sean exactas y estén actualizadas (alerta si falta encuadre o hay terminología obsoleta).
+- Comprueba el encuadre curricular (saberes básicos, competencias específicas, Situaciones de Aprendizaje, evaluación formativa, DUA) y la adecuación al límite de ~750 palabras / ~4.500 caracteres (2 caras de folio).`;
+
+      parts.push({ text: prompt });
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
+        contents: { parts },
         config: {
           responseMimeType: 'application/json',
           responseSchema: {
@@ -168,7 +267,7 @@ Proporciona feedback conciso, riguroso y práctico en español adaptado a los cr
             properties: {
               summary: {
                 type: Type.STRING,
-                description: 'Valoración global en 2 frases sobre el nivel ante tribunal en Navarra.',
+                description: 'Valoración global en 2-3 frases sobre rigor científico, precisión normativa y nivel ante tribunal en Navarra.',
               },
               strengths: {
                 type: Type.ARRAY,
@@ -177,12 +276,12 @@ Proporciona feedback conciso, riguroso y práctico en español adaptado a los cr
               },
               navarraAlignment: {
                 type: Type.STRING,
-                description: 'Evaluación de la vinculación con la normativa foral (DF 67/2022, OF 64/2022, DF 72/2021) y el entorno de Navarra.',
+                description: 'Validación explícita de citas legales, encuadre curricular y terminología frente a LOMLOE, LO 3/2022, RD 659/2023 y decretos/órdenes forales de Navarra.',
               },
               improvements: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Lista de 2-3 mejoras prioritarias para subir nota.',
+                description: 'Lista de 2-3 mejoras prioritarias (citas normativas, terminología o extensión de 750 palabras) para subir nota.',
               },
             },
             required: ['summary', 'strengths', 'navarraAlignment', 'improvements'],
@@ -193,9 +292,7 @@ Proporciona feedback conciso, riguroso y práctico en español adaptado a los cr
       const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
       res.json(parsed);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error al generar feedback con Gemini.';
-      console.error('Error in /api/gemini/feedback:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(res, error, 'Error al generar feedback con Gemini.', '/api/gemini/feedback');
     }
   });
 
@@ -215,7 +312,6 @@ ${body ?? ''}
 Cada regla debe ayudar a recordar una secuencia exacta, clasificación o esquema en el examen bajo presión (por ejemplo: acrónimos, tríadas geográficas/históricas o anclajes visuales). Responde en español.`;
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -250,9 +346,7 @@ Cada regla debe ayudar a recordar una secuencia exacta, clasificación o esquema
       );
       res.json({ mnemonics: Array.isArray(parsed.mnemonics) ? parsed.mnemonics : [] });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error al generar mnemotecnia con Gemini.';
-      console.error('Error in /api/gemini/mnemonic:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(res, error, 'Error al generar mnemotecnia con Gemini.', '/api/gemini/mnemonic');
     }
   });
 
@@ -276,7 +370,6 @@ ${masterText}
 Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100), enumera conceptos bien recordados, olvidos concretos detectados y un consejo breve de consolidación.`;
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -310,9 +403,7 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
       const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
       res.json(parsed);
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error al comparar evocación con Gemini.';
-      console.error('Error in /api/gemini/compare-recall:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(res, error, 'Error al comparar evocación con Gemini.', '/api/gemini/compare-recall');
     }
   });
 
@@ -496,7 +587,7 @@ Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y trans
       }
       if (plainText) {
         parts.push({
-          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, isFullMode ? 180000 : 80000)}`,
+          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, isFullMode ? 320000 : 120000)}`,
         });
       }
       parts.push({ text: instruction });
@@ -504,10 +595,8 @@ Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y trans
       const response = await generateContentWithRetry(
         ai,
         {
-          model: 'gemini-4-hydrogen',
           contents: { parts },
           config: {
-            ...(isFullMode ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
             responseMimeType: 'application/json',
             responseSchema: {
               type: Type.OBJECT,
@@ -562,10 +651,6 @@ Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y trans
               ],
             },
           },
-        },
-        {
-          retryDelaysMs: [2000, 4000, 8000],
-          fallbackModel: 'gemini-2.5-flash',
         }
       );
 
@@ -578,10 +663,12 @@ Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y trans
         conclusion: normalizer(parsed.conclusion),
       });
     } catch (error: unknown) {
-      const message = error instanceof Error ? error.message : 'Error al procesar el PDF con Gemini.';
-      console.error('Error in /api/gemini/summarize-topic-pdf:', message);
-      const status = isRetryableGeminiError(error) ? 503 : 500;
-      res.status(status).json({ error: message, retryExhausted: true });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al procesar el PDF con Gemini.',
+        '/api/gemini/summarize-topic-pdf'
+      );
     }
   });
 
@@ -632,7 +719,7 @@ Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y trans
       }
       if (plainText) {
         parts.push({
-          text: `CONTENIDO DEL DOCUMENTO:\n${String(plainText).slice(0, 180000)}`,
+          text: `CONTENIDO DEL DOCUMENTO EXTRAÍDO:\n${String(plainText).slice(0, 350000)}`,
         });
       }
 
@@ -646,41 +733,32 @@ Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y genera exclusivamen
 
         parts.push({ text: prompt });
 
-        const response = await generateContentWithRetry(
-          ai,
-          {
-            model: 'gemini-4-hydrogen',
-            contents: { parts },
-            config: {
-              thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-              responseMimeType: 'application/json',
-              responseSchema: {
-                type: Type.OBJECT,
-                properties: {
-                  normativaCode: { type: Type.STRING },
-                  aulaApplication: { type: Type.STRING },
-                  tribunalTip: { type: Type.STRING },
-                  mnemonics: {
-                    type: Type.ARRAY,
-                    items: {
-                      type: Type.OBJECT,
-                      properties: {
-                        title: { type: Type.STRING },
-                        detail: { type: Type.STRING },
-                      },
-                      required: ['title', 'detail'],
+        const response = await generateContentWithRetry(ai, {
+          contents: { parts },
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: {
+              type: Type.OBJECT,
+              properties: {
+                normativaCode: { type: Type.STRING },
+                aulaApplication: { type: Type.STRING },
+                tribunalTip: { type: Type.STRING },
+                mnemonics: {
+                  type: Type.ARRAY,
+                  items: {
+                    type: Type.OBJECT,
+                    properties: {
+                      title: { type: Type.STRING },
+                      detail: { type: Type.STRING },
                     },
+                    required: ['title', 'detail'],
                   },
                 },
-                required: ['normativaCode', 'aulaApplication', 'tribunalTip', 'mnemonics'],
               },
+              required: ['normativaCode', 'aulaApplication', 'tribunalTip', 'mnemonics'],
             },
           },
-          {
-            retryDelaysMs: [2000, 4000, 8000],
-            fallbackModel: 'gemini-2.5-flash',
-          }
-        );
+        });
 
         const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
         res.json({
@@ -735,26 +813,17 @@ REGLAS ESTRICTAS:
         requiredFields.push('topicNumber', 'topicTitle', 'block', 'normativaCode');
       }
 
-      const response = await generateContentWithRetry(
-        ai,
-        {
-          model: 'gemini-4-hydrogen',
-          contents: { parts },
-          config: {
-            thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
-            responseMimeType: 'application/json',
-            responseSchema: {
-              type: Type.OBJECT,
-              properties: schemaProps,
-              required: requiredFields,
-            },
+      const response = await generateContentWithRetry(ai, {
+        contents: { parts },
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: schemaProps,
+            required: requiredFields,
           },
         },
-        {
-          retryDelaysMs: [2000, 4000, 8000],
-          fallbackModel: 'gemini-2.5-flash',
-        }
-      );
+      });
 
       const parsed = parseCleanGeminiJson<Record<string, unknown>>(response.text);
       res.json({
@@ -770,11 +839,12 @@ REGLAS ESTRICTAS:
           : {}),
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error ? error.message : 'Error al extraer la caja del PDF con Gemini.';
-      console.error('Error in /api/gemini/extract-pdf-box:', message);
-      const status = isRetryableGeminiError(error) ? 503 : 500;
-      res.status(status).json({ error: message, retryExhausted: true });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al extraer la caja del PDF con Gemini.',
+        '/api/gemini/extract-pdf-box'
+      );
     }
   });
 
@@ -865,7 +935,6 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
       parts.push({ text: prompt });
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: { parts },
         config: {
           responseMimeType: 'application/json',
@@ -936,12 +1005,12 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
         tribunalTip: String(parsed.tribunalTip ?? ''),
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Error al generar el desarrollo completo del tema con Gemini.';
-      console.error('Error in /api/gemini/overwrite-topic-ai:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al generar el desarrollo completo del tema con Gemini.',
+        '/api/gemini/overwrite-topic-ai'
+      );
     }
   });
 
@@ -956,6 +1025,7 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
         conclusion,
         mnemonics,
         normativaDetails,
+        attachedPdfText,
       } = req.body ?? {};
 
       if (!topicTitle) {
@@ -977,89 +1047,95 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
         ? mnemonics.map((m: { title?: string; detail?: string }) => `- ${m.title ?? ''}: ${m.detail ?? ''}`).join('\n')
         : '(sin mnemotecnias previas)';
 
-      const prompt = `Actúa como especialista experto en didáctica y síntesis de contenidos para las oposiciones de Geografía e Historia (AGEH · Educación Secundaria · Comunidad Foral de Navarra).
-Lee íntegramente el contenido completo actual de las Cajas 1 a 4 junto con la Normativa Foral vinculada y realiza una SÍNTESIS EXPERTA DE ESTUDIO Y EXAMEN equilibrada entre **650 y 750 palabras en total** (sumando caja1 + caja2 + caja3, óptima para 2 caras A4 de examen).
+      const extraPdfBlock =
+        typeof attachedPdfText === 'string' && attachedPdfText.trim()
+          ? `\n\n[CONTENIDO COMPLETO DEL PDF ADJUNTO]\n${attachedPdfText.trim().slice(0, 180000)}`
+          : '';
+
+      const prompt = `Actúa como catedrático experto en didáctica y síntesis de contenidos para las oposiciones de Geografía e Historia (AGEH · Educación Secundaria · Comunidad Foral de Navarra).
+Analiza íntegramente el contenido completo del tema/PDF (Cajas 1 a 4 y fuentes) junto con la normativa estatal y foral vigente, y genera una SÍNTESIS ESTRUCTURADA DE EXAMEN ajustada ESTRICTAMENTE al límite máximo de la oposición:
+- OBJETIVO MÁXIMO ESTRICTO: entre **650 y 750 palabras máximo** y **máximo ~4.500 caracteres válidos** (texto visible sin etiquetas HTML, sumando caja1 + caja2 + caja3) para poder escribirse íntegramente en las 2 caras de folio del examen.
+- ¡MUY IMPORTANTE!: NO superes nunca las 750 palabras ni los 4.500 caracteres visibles entre caja1 + caja2 + caja3, manteniendo el máximo rigor técnico, fechas, autores y encuadre normativo.
 
 TEMA ${topicNumber ?? ''}: ${topicTitle}
 BLOQUE TEMÁTICO: ${block ?? 'Geografía e Historia'}
 
-NORMATIVA FORAL VINCULADA:
-${normativaLines}
+${buildCanonicalNormativaReference(normativaLines)}
 
-CONTENIDO COMPLETO ACTUAL A SINTETIZAR:
+CONTENIDO COMPLETO DEL TEMA / PDF A SINTETIZAR:
 [CAJA 1 ACTUAL]
-${String(intro ?? '').slice(0, 40000)}
+${String(intro ?? '').slice(0, 50000)}
 
 [CAJA 2 ACTUAL]
-${String(body ?? '').slice(0, 120000)}
+${String(body ?? '').slice(0, 160000)}
 
 [CAJA 3 ACTUAL]
-${String(conclusion ?? '').slice(0, 40000)}
+${String(conclusion ?? '').slice(0, 50000)}
 
 [CAJA 4 - MNEMOTECNIAS]
-${mnemonicsText}
+${mnemonicsText}${extraPdfBlock}
 
-REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
-1. DISTRIBUCIÓN TEMÁTICA EN LAS 3 CAJAS PRINCIPALES + CAJA 4:
-- caja1 (Caja 1 · Fundamentos, origen y evolución, ~110-140 palabras): Extrae, sintetiza y agrupa los conceptos iniciales, definiciones base, antecedentes, evolución histórica o marco teórico presentes en el contenido cargado (incluyendo un breve encuadre LOMLOE / DF 67/2022 si aplica).
-- caja2 (Caja 2 · Desarrollo central, tipologías y procesos, ~400-470 palabras): Extrae, sintetiza y agrupa el núcleo principal del tema, clasificaciones, factores, dinámicas, estructuras, análisis regional o modelos explicativos presentes en el contenido cargado.
-- caja3 (Caja 3 · Impacto, aplicaciones, problemática o didáctica, ~120-150 palabras): Extrae, sintetiza y agrupa las consecuencias, situación actual, interacción humana/socioeconómica, problemáticas vigentes, políticas de gestión, recursos didácticos/TIC y su trasposición al aula en Navarra integrando la normativa foral activa (DF 67/2022, OF 64/2022, DF 72/2021 y demás normas vinculadas).
+REGLAS ESTRICTAS DE DISTRIBUCIÓN Y EXTENSIÓN:
+1. DISTRIBUCIÓN EQUILIBRADA (TOTAL <= 750 PALABRAS / <= 4.500 CARACTERES VISIBLES):
+- caja1 (Caja 1 · Fundamentos, origen y evolución, ~100–130 palabras / ~650–850 caracteres): Conceptos iniciales, definiciones base, antecedentes y encuadre curricular actualizado (LOMLOE / DF 67/2022).
+- caja2 (Caja 2 · Desarrollo central, tipologías y procesos, ~420–480 palabras / ~2.500–2.900 caracteres): Núcleo científico riguroso, epígrafes esenciales, autores, fechas, clasificaciones y procesos clave presentes en el tema/PDF.
+- caja3 (Caja 3 · Conclusión, problemática, didáctica y normativa Navarra, ~110–130 palabras / ~700–850 caracteres): Síntesis de cierre, problemática actual y Situación de Aprendizaje en Navarra con citas exactas vigentes (DF 67/2022, OF 64/2022, DF 72/2021 y normas vinculadas).
 - caja4 (Caja 4 · Mnemotecnias): 2 o 3 acrónimos o reglas mnemotécnicas ultra sintéticas construidas a partir de los datos clave del tema.
-- resumenFicha: síntesis ejecutiva en 3-4 líneas de los puntos esenciales retenidos y su encaje normativo.
+- resumenFicha: síntesis ejecutiva en 3 líneas indicando puntos esenciales retenidos y ajuste a 2 caras de folio.
 
-2. FORMATO DE VIÑETAS CON NEGRITA Y ESTILO SINTÉTICO:
-- Redacta caja1, caja2 y caja3 exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas siguiendo exactamente este patrón:
-  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación breve, directa, precisa y sintética.</li></ul>
-- Puedes agrupar bloques internos usando subtítulos claros <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
-- NO uses Markdown (** ni ## ni *), usa únicamente etiquetas HTML limpias (<ul>, <li>, <strong>, <h3>).
+2. FORMATO HTML LIMPIO CON VIÑETAS Y NEGRITAS:
+- Redacta caja1, caja2 y caja3 exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas:
+  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación directa, densa y sintética.</li></ul>
+- Puedes usar subtítulos breves <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
+- NO uses Markdown (** ni ## ni *).
 
-3. FIDELIDAD ABSOLUTA Y CONCRECIÓN DE OPOSICIÓN:
-- Utiliza exclusivamente los datos históricos/geográficos, autores, teorías, fechas, cifras y términos exactos que aparecen en el contenido cargado (más la normativa foral vinculada para la concreción en Navarra). NO inventes datos externos.
-- Mantén máxima concreción y densidad académica, eliminando paja literaria y conservando todos los datos decisivos para destacar ante el tribunal.`;
+3. RIGOR TÉCNICO Y FIDELIDAD:
+- Conserva únicamente los datos históricos/geográficos, autores, fechas, cifras y términos técnicos del contenido real más las referencias normativas actualizadas.`;
+
+      const responseSchema = {
+        type: Type.OBJECT,
+        properties: {
+          caja1: {
+            type: Type.STRING,
+            description: 'Caja 1 sintetizada (~100-130 palabras) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+          },
+          caja2: {
+            type: Type.STRING,
+            description: 'Caja 2 sintetizada (~420-480 palabras) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+          },
+          caja3: {
+            type: Type.STRING,
+            description: 'Caja 3 sintetizada (~110-130 palabras) en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
+          },
+          caja4: {
+            type: Type.ARRAY,
+            description: 'Caja 4: Reglas mnemotécnicas clave.',
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                detail: { type: Type.STRING },
+              },
+              required: ['title', 'detail'],
+            },
+          },
+          resumenFicha: {
+            type: Type.STRING,
+            description: 'Resumen ejecutivo breve de qué se ha condensado y su ajuste a las 2 caras de examen.',
+          },
+        },
+        required: ['caja1', 'caja2', 'caja3', 'caja4', 'resumenFicha'],
+      };
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              caja1: {
-                type: Type.STRING,
-                description: 'Caja 1 (Fundamentos, origen y evolución) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
-              },
-              caja2: {
-                type: Type.STRING,
-                description: 'Caja 2 (Desarrollo central, tipologías y procesos) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
-              },
-              caja3: {
-                type: Type.STRING,
-                description: 'Caja 3 (Impacto, aplicaciones, problemática o didáctica y Navarra) sintetizada en HTML <ul><li><strong>Concepto:</strong> explicación</li></ul>.',
-              },
-              caja4: {
-                type: Type.ARRAY,
-                description: 'Caja 4: Reglas mnemotécnicas clave.',
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    detail: { type: Type.STRING },
-                  },
-                  required: ['title', 'detail'],
-                },
-              },
-              resumenFicha: {
-                type: Type.STRING,
-                description: 'Resumen ejecutivo breve de qué se ha condensado y cómo encaja con la normativa foral.',
-              },
-            },
-            required: ['caja1', 'caja2', 'caja3', 'caja4', 'resumenFicha'],
-          },
+          responseSchema,
         },
       });
 
-      const parsed = parseCleanGeminiJson<{
+      let parsed = parseCleanGeminiJson<{
         caja1?: string;
         caja2?: string;
         caja3?: string;
@@ -1067,20 +1143,65 @@ REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
         resumenFicha?: string;
       }>(response.text);
 
+      let c1 = normalizeBoxBulletsToHtml(parsed.caja1);
+      let c2 = normalizeBoxBulletsToHtml(parsed.caja2);
+      let c3 = normalizeBoxBulletsToHtml(parsed.caja3);
+
+      const m1 = countPlainWordsAndChars(c1);
+      const m2 = countPlainWordsAndChars(c2);
+      const m3 = countPlainWordsAndChars(c3);
+      const totalWords = m1.words + m2.words + m3.words;
+      const totalChars = m1.chars + m2.chars + m3.chars;
+
+      if (totalWords > 750 || totalChars > 4500) {
+        const trimPrompt = `El borrador sintetizado actual tiene ${totalWords} palabras y ${totalChars} caracteres visibles entre caja1, caja2 y caja3, lo que EXCEDE el límite estricto de la oposición (MÁXIMO 750 palabras y MÁXIMO 4.500 caracteres visibles para las 2 caras de folio).
+
+Reajusta y condensa ligeramente caja1 (~110 pal.), caja2 (~450 pal.) y caja3 (~120 pal.) para que la suma visible total quede ESTRICTAMENTE POR DEBAJO de 740 palabras y 4.450 caracteres, conservando el rigor técnico, los epígrafes principales y las citas normativas vigentes (LOMLOE, DF 67/2022, OF 64/2022, DF 72/2021). Mantén el formato HTML limpio (<ul>, <li>, <strong>, <h3>).
+
+[CAJA 1]
+${c1}
+
+[CAJA 2]
+${c2}
+
+[CAJA 3]
+${c3}`;
+
+        const trimResp = await generateContentWithRetry(ai, {
+          contents: trimPrompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema,
+          },
+        });
+        const trimParsed = parseCleanGeminiJson<typeof parsed>(trimResp.text);
+        if (trimParsed.caja1 || trimParsed.caja2 || trimParsed.caja3) {
+          c1 = normalizeBoxBulletsToHtml(trimParsed.caja1 || c1);
+          c2 = normalizeBoxBulletsToHtml(trimParsed.caja2 || c2);
+          c3 = normalizeBoxBulletsToHtml(trimParsed.caja3 || c3);
+          if (Array.isArray(trimParsed.caja4) && trimParsed.caja4.length > 0) {
+            parsed.caja4 = trimParsed.caja4;
+          }
+          if (trimParsed.resumenFicha) {
+            parsed.resumenFicha = trimParsed.resumenFicha;
+          }
+        }
+      }
+
       res.json({
-        caja1: normalizeBoxBulletsToHtml(parsed.caja1),
-        caja2: normalizeBoxBulletsToHtml(parsed.caja2),
-        caja3: normalizeBoxBulletsToHtml(parsed.caja3),
+        caja1: c1,
+        caja2: c2,
+        caja3: c3,
         caja4: Array.isArray(parsed.caja4) ? parsed.caja4 : [],
         resumenFicha: String(parsed.resumenFicha ?? ''),
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Error al condensar el contenido del tema con Gemini.';
-      console.error('Error in /api/gemini/summarize-content-ai:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al condensar el contenido del tema con Gemini.',
+        '/api/gemini/summarize-content-ai'
+      );
     }
   });
 
@@ -1110,10 +1231,10 @@ REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
           ? activeNormativas
               .map(
                 (n: { code?: string; title?: string; description?: string; quote?: string }) =>
-                  `- ${n.code ?? ''} (${n.title ?? ''}): ${n.description ?? ''} | Cita clave: ${n.quote ?? ''}`
+                  `  * ${n.code ?? ''} (${n.title ?? ''}): ${n.description ?? ''} | Cita clave: ${n.quote ?? ''}`
               )
               .join('\n')
-          : '- Decreto Foral 67/2022 (Currículo Secundaria CFN)\n- Orden Foral 64/2022 (Evaluación CFN)\n- Decreto Foral 72/2021 (Inclusión y DUA)';
+          : '  * Decreto Foral 67/2022 (Currículo Secundaria CFN)\n  * Orden Foral 64/2022 (Evaluación CFN)\n  * Decreto Foral 72/2021 (Inclusión y DUA)';
 
       const parts: Array<
         { inlineData: { mimeType: string; data: string } } | { text: string }
@@ -1137,7 +1258,7 @@ REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
           .slice(0, 4)
           .map(
             (d: { fileName?: string; content?: string }) =>
-              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 20000)}`
+              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 25000)}`
           )
           .join('\n\n');
         if (docsText.trim()) {
@@ -1148,14 +1269,13 @@ REGLAS ESTRICTAS DE SÍNTESIS EXPERTA:
       }
 
       const prompt = `Actúa como inspector de educación y presidente de tribunal de oposiciones de Geografía e Historia (Educación Secundaria) en la Comunidad Foral de Navarra.
-Audita rigurosamente la siguiente versión de un tema comparándola directamente con la Normativa Foral de Navarra cargada y activa en 1. Diagnóstico.
+Audita rigurosamente la siguiente versión del tema tomando explícitamente como referencia la normativa educativa y técnica cargada o vigente (LOMLOE, LO 3/2022, RD 659/2023 y decretos/órdenes forales de Navarra) para validar que las citas legales, el encuadre curricular y la terminología del texto del opositor sean correctos y estén actualizados.
 
 TEMA ${topicNumber ?? ''}: ${topicTitle}
 BLOQUE TEMÁTICO: ${block ?? 'Geografía e Historia'}
 VERSIÓN AUDITADA: ${versionLabel ?? 'Borrador actual'}
 
-NORMATIVA FORAL ACTIVA EN 1. DIAGNÓSTICO:
-${normativaListText}
+${buildCanonicalNormativaReference(normativaListText)}
 
 TEXTO DEL BORRADOR A AUDITAR:
 [CAJA 1 - INTRODUCCIÓN]
@@ -1168,15 +1288,14 @@ ${body ?? '(vacía)'}
 ${conclusion ?? '(vacía)'}
 
 INSTRUCCIONES DE AUDITORÍA:
-1. "normativaBienAplicada": Enumera entre 2 y 4 puntos concretos sobre qué decretos, órdenes forales, artículos o conceptos curriculares de Navarra ya aparecen correctamente citados o integrados en este borrador (si falta mención, indícalo con honestidad destacando lo único aprovechable).
-2. "carenciasNormativas": Enumera entre 2 y 4 carencias o mejoras normativas concretas respecto a las leyes activas (DF 67/2022, OF 64/2022, DF 72/2021 y cualquier otra ley activa en la lista), adaptadas específicamente al bloque temático "${block ?? 'Geografía e Historia'}" (por ejemplo: en Geografía, saberes de territorio/sostenibilidad y LF 14/2020 o SITNA si procede; en Historia, memoria democrática, patrimonio foral y pensamiento histórico; en Historia del Arte, patrimonio artístico navarro y Situaciones de Aprendizaje).
-3. "propuestaParaInsertar": Redacta UN párrafo completo (90-140 palabras) con rigor académico de nivel oposición, listo para insertar en el tema, citando con precisión los artículos y decretos forales de Navarra pertinentes (ej. Art. 8 del Decreto Foral 67/2022, Art. 5 de la Orden Foral 64/2022, Decreto Foral 72/2021 sobre DUA/CREENA, etc.) contextualizado en el bloque "${block ?? 'Geografía e Historia'}". Devuelve texto limpio sin Markdown (** ni #).
-4. "targetBox": Indica la caja más idónea para insertar ese párrafo: "conclusion" (si refuerza la trasposición didáctica, Situación de Aprendizaje, evaluación OF 64/2022 y DUA DF 72/2021), "intro" (si refuerza el encuadre curricular inicial DF 67/2022) o "body" (si añade contextualización normativa/territorial foral al núcleo del tema).`;
+1. "normativaBienAplicada": Enumera entre 2 y 4 puntos concretos sobre qué leyes estatales o decretos/órdenes forales de Navarra (LOMLOE, LO 3/2022, RD 659/2023, DF 67/2022, OF 64/2022, DF 72/2021 y leyes cargadas) y qué terminología curricular actualizada ya aparecen correctamente aplicados en este borrador.
+2. "carenciasNormativas": Enumera entre 2 y 4 carencias, citas imprecisas/desactualizadas o mejoras normativas y terminológicas concretas respecto a las leyes vigentes y activas, adaptadas al bloque temático "${block ?? 'Geografía e Historia'}".
+3. "propuestaParaInsertar": Redacta UN párrafo completo (90-140 palabras) con rigor académico de nivel oposición, listo para insertar en el tema, citando con precisión la normativa estatal y foral pertinente (LOMLOE / DF 67/2022 / OF 64/2022 / DF 72/2021 y normativa activa) contextualizada en el bloque "${block ?? 'Geografía e Historia'}". Devuelve texto limpio sin Markdown (** ni #).
+4. "targetBox": Indica la caja más idónea para insertar ese párrafo: "conclusion", "intro" o "body".`;
 
       parts.push({ text: prompt });
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: { parts },
         config: {
           responseMimeType: 'application/json',
@@ -1186,16 +1305,16 @@ INSTRUCCIONES DE AUDITORÍA:
               normativaBienAplicada: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Leyes, artículos o conceptos curriculares de Navarra ya bien aplicados.',
+                description: 'Leyes, artículos, encuadre curricular o terminología actualizada bien aplicados.',
               },
               carenciasNormativas: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
-                description: 'Carencias o mejoras normativas según el bloque del tema.',
+                description: 'Carencias, citas desactualizadas o mejoras normativas y terminológicas según el bloque.',
               },
               propuestaParaInsertar: {
                 type: Type.STRING,
-                description: 'Párrafo académico con citas exactas forales de Navarra listo para insertar.',
+                description: 'Párrafo académico con citas exactas actualizadas (LOMLOE / Navarra) listo para insertar.',
               },
               targetBox: {
                 type: Type.STRING,
@@ -1236,12 +1355,12 @@ INSTRUCCIONES DE AUDITORÍA:
         targetBox: normalizedBox,
       });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Error al auditar el borrador frente a la normativa foral.';
-      console.error('Error in /api/gemini/audit-normativa:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al auditar el borrador frente a la normativa foral.',
+        '/api/gemini/audit-normativa'
+      );
     }
   });
 
@@ -1278,7 +1397,6 @@ INSTRUCCIONES ESTRICTAS:
 4. ${formatRule}`;
 
       const response = await generateContentWithRetry(ai, {
-        model: 'gemini-4-hydrogen',
         contents: prompt,
         config: {
           responseMimeType: 'application/json',
@@ -1304,12 +1422,12 @@ INSTRUCCIONES ESTRICTAS:
       }
       res.json({ polishedText });
     } catch (error: unknown) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Error al redactar el dictado con Gemini.';
-      console.error('Error in /api/gemini/polish-dictation:', message);
-      res.status(500).json({ error: message });
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al redactar el dictado con Gemini.',
+        '/api/gemini/polish-dictation'
+      );
     }
   });
 
@@ -1455,7 +1573,6 @@ INSTRUCCIONES ESTRICTAS:
         try {
           const ai = getAiClient();
           const response = await generateContentWithRetry(ai, {
-            model: 'gemini-4-hydrogen',
             contents: {
               parts: [
                 {

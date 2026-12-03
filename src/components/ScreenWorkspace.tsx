@@ -1,21 +1,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  Bookmark,
   Check,
   ChevronDown,
   Download,
-  ExternalLink,
   FileDown,
   FileText,
   Headphones,
   History,
-  Lightbulb,
   Loader2,
-  Maximize2,
   Minimize2,
   MoreHorizontal,
   Pause,
+  PenLine,
   Play,
   Plus,
   RotateCcw,
@@ -28,7 +25,6 @@ import {
   X,
   Zap,
 } from 'lucide-react';
-import { NormativaViewerModal } from './NormativaViewerModal';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 import { AudioPlayerBar, DictationStatusBar, MobileVoiceDock } from './VoiceControlsBar';
 import { SPECIALTIES } from '../data/initialData';
@@ -41,11 +37,12 @@ import type {
   TopicStatus,
   TopicVersion,
 } from '../types';
-import { downloadBoxTextAsDocx, downloadBoxTextAsTxt, downloadTopicAsDocx } from '../utils/exporters';
-import { deletePdfBlob, getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
+import { downloadTopicAsDocx } from '../utils/exporters';
+import { getPdfBlob, savePdfBlob } from '../utils/pdfStorage';
 import {
   auditTopicNormativaWithAi,
   extractPdfSingleBoxWithAi,
+  extractTextFromPdfInBrowser,
   overwriteTopicWithAi,
   preparePdfFilePayload,
   requestAiFeedback,
@@ -77,11 +74,9 @@ interface ScreenWorkspaceProps {
   specialty: SpecialtyId;
   normativa: NormativaItem[];
   uploadedGuideName?: string | null;
-  uploadedGuideSize?: string | null;
   onSelectTopic: (topicId: string) => void;
   onUpdateTopic: (topicId: string, patch: Partial<TopicItem>) => void;
   onSaveNow: () => void;
-  onOpenPdfModal: (topicId: string, sourceId?: string | null) => void;
   onBackToDashboard: () => void;
   onGoToBlankSheet: (topicId: string) => void;
 }
@@ -92,15 +87,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   specialty,
   normativa,
   uploadedGuideName,
-  uploadedGuideSize,
   onSelectTopic,
   onUpdateTopic,
   onSaveNow,
-  onOpenPdfModal,
   onBackToDashboard,
   onGoToBlankSheet,
 }) => {
-  const pdfInputRef = useRef<HTMLInputElement>(null);
   const summarizePdfInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
 
@@ -114,6 +106,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [summarySheetResult, setSummarySheetResult] = useState<{
     summaryText: string;
     wordCount: number;
+    charCount: number;
     backupVersionId: string;
     backupVersionLabel: string;
   } | null>(null);
@@ -122,7 +115,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [pdfStepLabel, setPdfStepLabel] = useState<string | null>(null);
   const [globalSavedToast, setGlobalSavedToast] = useState(false);
   const [versionNotice, setVersionNotice] = useState<string | null>(null);
-  const [sourcesNotice, setSourcesNotice] = useState<string | null>(null);
 
   const [showAddMnemonic, setShowAddMnemonic] = useState(false);
   const [newMnemonicTitle, setNewMnemonicTitle] = useState('');
@@ -136,8 +128,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [auditError, setAuditError] = useState<string | null>(null);
   const [normativaAudit, setNormativaAudit] = useState<NormativaAuditResult | null>(null);
   const [selectedAuditInsertBox, setSelectedAuditInsertBox] = useState<'intro' | 'body' | 'conclusion'>('conclusion');
-  const [expandedEditor, setExpandedEditor] = useState(false);
-  const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
   const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [activeVoiceBox, setActiveVoiceBox] = useState<'intro' | 'body' | 'conclusion'>('body');
 
@@ -162,10 +152,16 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   }, [versionNotice]);
 
   useEffect(() => {
-    if (!sourcesNotice) return;
-    const timer = window.setTimeout(() => setSourcesNotice(null), 5000);
+    if (!aiError) return;
+    const timer = window.setTimeout(() => setAiError(null), 5000);
     return () => window.clearTimeout(timer);
-  }, [sourcesNotice]);
+  }, [aiError]);
+
+  useEffect(() => {
+    if (!auditError) return;
+    const timer = window.setTimeout(() => setAuditError(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [auditError]);
 
   useEffect(() => {
     setConfirmOverwriteAi(false);
@@ -173,7 +169,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setNormativaAudit(null);
     setAuditError(null);
     setAuditLoadingId(null);
-    setViewingNormativa(null);
     setMobileToolsOpen(false);
     speechReader.stop();
     if (speechDictation.isListening) {
@@ -200,7 +195,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     };
   }, [exportMenuOpen]);
 
-  const safeSources = Array.isArray(topic.sources) ? topic.sources : [];
   const safeMnemonics = Array.isArray(topic.mnemonics) ? topic.mnemonics : [];
   const safeNormativa = Array.isArray(normativa) ? normativa : [];
   const safeAllTopics = Array.isArray(allTopics) ? allTopics : [topic];
@@ -286,36 +280,36 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     window.setTimeout(() => setGlobalSavedToast(false), 5000);
   };
 
-  const handleSaveAndDownloadBox = (
-    boxTitle: string,
-    htmlValue: string,
-    prefix: string,
-    format: 'docx' | 'txt'
-  ) => {
-    onSaveNow();
-    const safeTopic = topic.number.replace(/[^a-zA-Z0-9_-]/g, '');
-    const fileName = `Tema_${safeTopic}_${prefix}`;
-    if (format === 'docx') {
-      void downloadBoxTextAsDocx(boxTitle, htmlValue, fileName);
-    } else {
-      downloadBoxTextAsTxt(boxTitle, htmlValue, fileName);
-    }
-    setGlobalSavedToast(true);
-    window.setTimeout(() => setGlobalSavedToast(false), 4000);
-  };
-
   const handleRequestAiFeedback = async () => {
     setAiLoading(true);
     setAiError(null);
     try {
+      const normativaSource = visibleNormativa.length > 0 ? visibleNormativa : normativa;
+      const enrichedNormativas = await Promise.all(
+        normativaSource.map(async (item) => {
+          const uploadedBlob =
+            item.isUploaded && item.fileId ? await getPdfBlob(item.fileId) : null;
+          return {
+            code: item.code,
+            title: item.title,
+            description: item.description,
+            quote: item.quote,
+            uploadedFileName: item.fileName,
+            uploadedBlob,
+          };
+        })
+      );
+
       const data = await requestAiFeedback({
         topicNumber: topic.number,
         topicTitle: topic.title,
+        block: topic.block,
         specialty: specialtyObj.label,
         intro: stripHtmlToPlainText(topic.intro),
         body: stripHtmlToPlainText(topic.body),
         conclusion: stripHtmlToPlainText(topic.conclusion),
-        normativaList: visibleNormativa.map((n) => n.code),
+        normativaList: normativaSource.map((n) => n.code),
+        activeNormativas: enrichedNormativas,
       });
       setAiFeedback(data);
     } catch (err: unknown) {
@@ -354,33 +348,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     } finally {
       setMnemonicLoading(false);
     }
-  };
-
-  const handleAddPdfSource = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const newId = `src-${Date.now()}`;
-    await savePdfBlob(newId, file, file.name, topic.id);
-    onUpdateTopic(topic.id, {
-      sources: [
-        ...topic.sources,
-        {
-          id: newId,
-          name: file.name,
-          pages: file.name.toLowerCase().endsWith('.json')
-            ? 'JSON'
-            : file.name.toLowerCase().endsWith('.txt') || file.name.toLowerCase().endsWith('.md')
-              ? 'TXT'
-              : `Pág ${topic.pdfStartPage ?? 1}`,
-          startPage: topic.pdfStartPage ?? 1,
-          hasLocalFile: true,
-        },
-      ],
-      lastModified: 'ahora',
-    });
-    onSaveNow();
-    setSourcesNotice(`Archivo "${file.name}" añadido a Fuentes & Archivos Cargados.`);
-    e.target.value = '';
   };
 
   const handleExecuteOverwriteWithAi = async () => {
@@ -555,18 +522,43 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       rawJsonPlain.length > rawBodyPlain.length + 120 ? rawJsonPlain : rawBodyPlain;
     const fullConclusion = stripHtmlToPlainText(topic.conclusion).trim();
 
-    if (!fullIntro && !fullBody && !fullConclusion) {
-      setAiError(
-        'No hay contenido suficiente en las cajas para resumir. Redacta o genera primero el desarrollo del tema.'
-      );
-      return;
-    }
-
     setSummarizingContentAi(true);
     setAiError(null);
     setVersionNotice(null);
 
     try {
+      let attachedPdfText = '';
+      const boxWordTotal = countWords(`${fullIntro}\n${fullBody}\n${fullConclusion}`);
+      if (boxWordTotal < 400) {
+        const pdfSections: string[] = [];
+        for (const src of topic.sources) {
+          if (!src.hasLocalFile && !src.usesMasterGuide) continue;
+          const key = src.usesMasterGuide ? 'master-guide' : src.id;
+          const blob = await getPdfBlob(key);
+          if (!blob) continue;
+          const lower = src.name.toLowerCase();
+          if (lower.endsWith('.pdf') || blob.type === 'application/pdf') {
+            try {
+              const txt = await extractTextFromPdfInBrowser(blob);
+              if (txt.trim()) pdfSections.push(`[${src.name}]\n${txt}`);
+            } catch {
+              // ignore non-extractable binary
+            }
+          } else if (lower.endsWith('.txt') || lower.endsWith('.md') || blob.type.startsWith('text/')) {
+            const txt = await blob.text();
+            if (txt.trim()) pdfSections.push(`[${src.name}]\n${txt}`);
+          }
+        }
+        attachedPdfText = pdfSections.join('\n\n').trim();
+      }
+
+      if (!fullIntro && !fullBody && !fullConclusion && !attachedPdfText) {
+        setAiError(
+          'No hay contenido suficiente en las cajas ni en los PDFs adjuntos para resumir. Carga o redacta primero el tema.'
+        );
+        return;
+      }
+
       const condensed = await summarizeTopicContentWithAi({
         topicNumber: topic.number,
         topicTitle: topic.title,
@@ -575,11 +567,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         body: fullBody,
         conclusion: fullConclusion,
         mnemonics: topic.mnemonics.map((m) => ({ title: m.title, detail: m.detail })),
-        normativaDetails: visibleNormativa.map((n) => ({
+        normativaDetails: (visibleNormativa.length > 0 ? visibleNormativa : normativa).map((n) => ({
           code: n.code,
           title: n.title,
           quote: n.quote,
         })),
+        attachedPdfText: attachedPdfText || undefined,
       });
 
       const existingVersions = ensureTopicVersions(topic);
@@ -609,7 +602,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
       const condensedVersion = buildTopicVersion({
         versions: nextVersions,
-        originLabel: 'Resumen IA (650–750 p.)',
+        originLabel: 'Resumen IA (≤750 p.)',
         createdAt: formatExactTimestamp(),
         intro: condensed.intro,
         body: condensed.body,
@@ -623,6 +616,10 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         countWords(condensed.intro) +
         countWords(condensed.body) +
         countWords(condensed.conclusion);
+      const condensedChars =
+        stripHtmlToPlainText(condensed.intro).trim().length +
+        stripHtmlToPlainText(condensed.body).trim().length +
+        stripHtmlToPlainText(condensed.conclusion).trim().length;
 
       onUpdateTopic(topic.id, {
         intro: condensed.intro,
@@ -638,14 +635,15 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       setSummarySheetResult({
         summaryText:
           condensed.resumenFicha ||
-          `Síntesis experta en viñetas (${condensedWords} palabras en Cajas 1–3) integrando la normativa foral activa.`,
+          `Síntesis estructurada de examen (${condensedWords} palabras · ${condensedChars} caracteres en Cajas 1–3) ajustada al límite de 2 caras.`,
         wordCount: condensedWords,
+        charCount: condensedChars,
         backupVersionId: backupVersion.id,
         backupVersionLabel: backupVersion.label,
       });
       setSummarySheetOpen(true);
       setVersionNotice(
-        `Síntesis experta (${condensedWords} palabras en viñetas Cajas 1–4) aplicada. Se guardó copia previa ("${backupVersion.label}").`
+        `Síntesis experta (${condensedWords} pal. · ${condensedChars} car. en Cajas 1–3) aplicada. Copia previa guardada ("${backupVersion.label}").`
       );
     } catch (err: unknown) {
       setAiError(
@@ -1210,10 +1208,18 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             </div>
           </div>
 
-          {/* Fila 2: Barra de Acciones y Herramientas (compacta/menú en móvil, completa en escritorio) */}
+          {/* Fila 2: Acciones Principales, Folio en Blanco y Descarga Unificada */}
           <div className="pt-3 border-t border-slate-100 space-y-2.5 text-xs">
+            <input
+              ref={summarizePdfInputRef}
+              type="file"
+              accept=".pdf,.txt,.md,.json"
+              onChange={(e) => void handlePickPdfAndSummarize(e)}
+              className="hidden"
+            />
+
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {/* Grupo Izquierdo: Estado, Guardar y Escuchar tema */}
+              {/* Grupo Izquierdo: Estado, Guardar, Escuchar y Folio en Blanco */}
               <div className="flex items-center gap-2 flex-wrap">
                 <select
                   value={topic.status}
@@ -1284,6 +1290,19 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                         : 'Escuchar tema'}
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveNow();
+                    onGoToBlankSheet(topic.id);
+                  }}
+                  title="Practicar este tema en Folio en Blanco (Evocación Activa)"
+                  className="min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-300 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <PenLine className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                  <span>Práctica en Folio en Blanco</span>
+                </button>
               </div>
 
               {/* Botón de Menú Agrupado solo en móvil (< 768px) */}
@@ -1291,161 +1310,219 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 type="button"
                 onClick={() => setMobileToolsOpen((v) => !v)}
                 aria-expanded={mobileToolsOpen}
-                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-paperDark border border-slate-300 text-ink font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-slateBlue text-white font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
-                <MoreHorizontal className="w-4 h-4 text-slateBlue shrink-0" />
-                <span>IA y Exportar</span>
+                <MoreHorizontal className="w-4 h-4 shrink-0" />
+                <span>IA y Descargar Tema</span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-inkMuted transition-transform ${
+                  className={`w-3.5 h-3.5 transition-transform ${
                     mobileToolsOpen ? 'rotate-180' : ''
                   }`}
                 />
               </button>
 
-              {/* Grupo Derecho Escritorio (md+): Acciones IA, Enlace PDF y Descargas */}
-              <div className="hidden md:flex items-center gap-1.5 flex-wrap">
-                <div className="relative group">
-                  <button
-                    type="button"
-                    disabled={aiLoading}
-                    onClick={() => void handleRequestAiFeedback()}
-                    aria-describedby="tooltip-feedback-navarra"
-                    className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                  >
-                    <Zap className="w-3.5 h-3.5 shrink-0" />
-                    <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
-                  </button>
-
-                  <div
-                    id="tooltip-feedback-navarra"
-                    role="tooltip"
-                    className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
-                  >
-                    <div className="hidden sm:block absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
-                    <p className="font-bold text-white mb-1 flex items-center gap-1">
-                      <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-                      <span>Evaluador Experto · Tribunal Navarra</span>
-                    </p>
-                    <p className="text-slate-200">
-                      Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
-                    </p>
-                  </div>
-                </div>
-
+              {/* Botón Único Principal de Descarga Unificada (md+) */}
+              <div className="hidden md:block relative" ref={exportMenuRef}>
                 <button
                   type="button"
-                  disabled={mnemonicLoading}
-                  onClick={() => void handleSuggestMnemonic()}
-                  className="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  onClick={() => setExportMenuOpen((v) => !v)}
+                  aria-expanded={exportMenuOpen}
+                  aria-haspopup="menu"
+                  title="Descargar el tema completo uniendo Introducción (Caja 1) + Desarrollo (Caja 2) + Conclusión (Caja 3)"
+                  className="px-3.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
-                  <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
+                  <Download className="w-3.5 h-3.5 shrink-0" />
+                  <span>{docxExporting ? 'Generando Word...' : 'Descargar Tema Completo'}</span>
+                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
                 </button>
 
+                {exportMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        onSaveNow();
+                        setExportMenuOpen(false);
+                        setShowPdfPreview(true);
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                    >
+                      <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                      <span>Descargar en PDF (Vista previa)</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={docxExporting}
+                      onClick={() => {
+                        onSaveNow();
+                        setExportMenuOpen(false);
+                        void handleExportDocx();
+                      }}
+                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                    >
+                      <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <span>Descargar en Word (.docx)</span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Fila 3 Escritorio (md+): Herramientas de IA */}
+            <div className="hidden md:flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
+              <button
+                type="button"
+                disabled={pdfSummarizing}
+                onClick={handleAutoSummarizeFromExistingOrUpload}
+                title="Selecciona un PDF (o TXT/JSON) para volcar su contenido íntegro y completo en las Cajas 1–4. Después puedes resumirlo con el botón verde de al lado."
+                className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight/80 hover:bg-blue-100 border border-slateBlue/25 text-slateBlue font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              >
+                {pdfSummarizing ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {pdfSummarizing
+                    ? (pdfStepLabel ?? 'Volcando contenido íntegro...')
+                    : 'Autocompletar Cajas 1–4 desde PDF'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={summarizingContentAi || overwritingAi}
+                onClick={() => void handleExecuteSummarizeContentAi()}
+                title="Sintetiza como un experto todo el contenido del tema/PDF en las cajas ajustado al límite de ~750 palabras / ~4.500 caracteres"
+                className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+              >
+                {summarizingContentAi ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {summarizingContentAi ? 'Sintetizando con IA...' : 'Resumir contenido con IA'}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                disabled={overwritingAi || summarizingContentAi}
+                onClick={handleRequestOverwriteWithAi}
+                title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
+                className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+              >
+                {overwritingAi ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                )}
+                <span>
+                  {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
+                </span>
+              </button>
+
+              <div className="relative group">
                 <button
                   type="button"
-                  disabled={overwritingAi || summarizingContentAi}
-                  onClick={handleRequestOverwriteWithAi}
-                  title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
-                  className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                  disabled={aiLoading}
+                  onClick={() => void handleRequestAiFeedback()}
+                  aria-describedby="tooltip-feedback-navarra"
+                  className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
                 >
-                  {overwritingAi ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  <Zap className="w-3.5 h-3.5 shrink-0" />
+                  <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
+                </button>
+
+                <div
+                  id="tooltip-feedback-navarra"
+                  role="tooltip"
+                  className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
+                >
+                  <div className="hidden sm:block absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
+                  <p className="font-bold text-white mb-1 flex items-center gap-1">
+                    <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                    <span>Evaluador Experto · Tribunal Navarra</span>
+                  </p>
+                  <p className="text-slate-200">
+                    Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                disabled={mnemonicLoading}
+                onClick={() => void handleSuggestMnemonic()}
+                className="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
+                <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
+              </button>
+            </div>
+
+            {/* Menú desplegable limpio en móvil para Acciones IA y Descarga Completa */}
+            {mobileToolsOpen && (
+              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={pdfSummarizing}
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    handleAutoSummarizeFromExistingOrUpload();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlueLight/80 text-slateBlue border border-slateBlue/25 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                >
+                  {pdfSummarizing ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : (
-                    <Wand2 className="w-3.5 h-3.5 shrink-0" />
+                    <Sparkles className="w-4 h-4 shrink-0" />
                   )}
                   <span>
-                    {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
+                    {pdfSummarizing ? (pdfStepLabel ?? 'Volcando PDF...') : 'Autocompletar Cajas 1–4 desde PDF'}
                   </span>
                 </button>
 
                 <button
                   type="button"
                   disabled={summarizingContentAi || overwritingAi}
-                  onClick={() => void handleExecuteSummarizeContentAi()}
-                  title="Sintetiza como un experto todo el contenido de las cajas en viñetas clave distribuidas en Cajas 1–3 + Mnemotecnia (~650–750 palabras, guardando copia previa)"
-                  className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    void handleExecuteSummarizeContentAi();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-salvia text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                 >
                   {summarizingContentAi ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   ) : (
-                    <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                    <Minimize2 className="w-4 h-4 shrink-0" />
                   )}
-                  <span>
-                    {summarizingContentAi ? 'Sintetizando con IA...' : 'Resumir contenido con IA'}
-                  </span>
+                  <span>{summarizingContentAi ? 'Sintetizando...' : 'Resumir contenido con IA'}</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => onOpenPdfModal(topic.id, safeSources[0]?.id ?? null)}
-                  title="Abrir enlace directo al PDF o marcador de este tema"
-                  className="px-2.5 py-1.5 rounded-lg bg-paper border border-slate-300 hover:border-slateBlue text-slateBlue font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                  disabled={overwritingAi || summarizingContentAi}
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    handleRequestOverwriteWithAi();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlue text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                 >
-                  <Bookmark className="w-3.5 h-3.5 shrink-0" />
-                  <span>
-                    {topic.pdfStartPage
-                      ? `PDF Pág. ${topic.pdfStartPage}`
-                      : safeSources[0]
-                        ? `PDF (${safeSources[0].pages})`
-                        : 'Enlace PDF'}
-                  </span>
+                  {overwritingAi ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <Wand2 className="w-4 h-4 shrink-0" />
+                  )}
+                  <span>{overwritingAi ? 'Redactando con IA...' : 'Sobrescribir con IA'}</span>
                 </button>
 
-                <div className="h-4 w-px bg-slate-300 mx-0.5 hidden sm:block" />
-
-                <div className="relative" ref={exportMenuRef}>
-                  <button
-                    type="button"
-                    onClick={() => setExportMenuOpen((v) => !v)}
-                    aria-expanded={exportMenuOpen}
-                    aria-haspopup="menu"
-                    className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                    <span>{docxExporting ? 'Generando...' : 'Exportar'}</span>
-                    <ChevronDown className="w-3.5 h-3.5 text-inkMuted shrink-0" />
-                  </button>
-
-                  {exportMenuOpen && (
-                    <div
-                      role="menu"
-                      className="absolute right-0 top-full mt-1.5 w-48 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
-                    >
-                      <button
-                        type="button"
-                        role="menuitem"
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          setShowPdfPreview(true);
-                        }}
-                        className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
-                      >
-                        <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                        <span>PDF (2 caras A4)</span>
-                      </button>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={docxExporting}
-                        onClick={() => {
-                          setExportMenuOpen(false);
-                          void handleExportDocx();
-                        }}
-                        className="w-full px-3 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
-                      >
-                        <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <span>Word (.docx)</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Menú desplegable limpio en móvil para Acciones IA y Exportar */}
-            {mobileToolsOpen && (
-              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
                 <button
                   type="button"
                   disabled={aiLoading}
@@ -1472,81 +1549,31 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
                 </button>
 
-                <button
-                  type="button"
-                  disabled={overwritingAi || summarizingContentAi}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    handleRequestOverwriteWithAi();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlue text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {overwritingAi ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Wand2 className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{overwritingAi ? 'Redactando con IA...' : 'Sobrescribir con IA'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={summarizingContentAi || overwritingAi}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    void handleExecuteSummarizeContentAi();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-salvia text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {summarizingContentAi ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Minimize2 className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{summarizingContentAi ? 'Sintetizando...' : 'Resumir contenido IA'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    onOpenPdfModal(topic.id, safeSources[0]?.id ?? null);
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-paper border border-slate-300 text-slateBlue font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Bookmark className="w-4 h-4 shrink-0" />
-                  <span>
-                    {topic.pdfStartPage
-                      ? `PDF Pág. ${topic.pdfStartPage}`
-                      : safeSources[0]
-                        ? `PDF (${safeSources[0].pages})`
-                        : 'Enlace PDF'}
-                  </span>
-                </button>
-
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => {
+                      onSaveNow();
                       setMobileToolsOpen(false);
                       setShowPdfPreview(true);
                     }}
                     className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <FileDown className="w-4 h-4 text-red-600 shrink-0" />
-                    <span>PDF</span>
+                    <span>Tema Completo PDF</span>
                   </button>
                   <button
                     type="button"
                     disabled={docxExporting}
                     onClick={() => {
+                      onSaveNow();
                       setMobileToolsOpen(false);
                       void handleExportDocx();
                     }}
                     className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
                   >
                     <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Word</span>
+                    <span>Tema Completo Word</span>
                   </button>
                 </div>
               </div>
@@ -1642,7 +1669,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               >
                 <Minimize2 className="w-4 h-4 shrink-0" />
                 <span>
-                  Ficha-Resumen IA (Versión Examen · {summarySheetResult.wordCount} palabras)
+                  Ficha-Resumen IA (Versión Examen · {summarySheetResult.wordCount} pal. / {summarySheetResult.charCount} car.)
                 </span>
                 <ChevronDown
                   className={`w-3.5 h-3.5 transition-transform ${summarySheetOpen ? 'rotate-180' : ''}`}
@@ -1747,259 +1774,37 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           </div>
         )}
 
-        {/* VISTA DIVIDIDA (2 COLUMNAS RESPONSIVE MÁS ANCHA PARA TEXTOS) */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-          {/* PANEL IZQUIERDO: Fuentes y Archivos Cargados */}
-          {!expandedEditor && (
-          <div className="lg:col-span-3 space-y-3">
-            {/* Caja de archivos subidos (FUENTES & ARCHIVOS CARGADOS) */}
-            <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted truncate">
-                    Fuentes & Archivos Cargados
+        {/* EDITOR COMPLETO DE ANCHO AMPLIO (SIN PANEL LATERAL) */}
+        <div className="space-y-3">
+          {/* Barra de Progreso de Palabras */}
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
+            <div className="flex-1 min-w-[240px]">
+              <div className="flex justify-between text-xs mb-1 gap-2 flex-wrap">
+                <span className="font-bold text-ink">
+                  Extensión Total:{' '}
+                  <span className="font-mono tabular-nums text-salvia">
+                    {totalWords} palabras
                   </span>
-                  <InfoButton guideKey="pdfOfficial" />
-                </div>
-                <input
-                  ref={pdfInputRef}
-                  type="file"
-                  accept=".pdf,.txt,.md,.json"
-                  onChange={(e) => void handleAddPdfSource(e)}
-                  className="hidden"
-                />
-                <button
-                  type="button"
-                  onClick={() => pdfInputRef.current?.click()}
-                  className="text-[10px] text-slateBlue font-semibold hover:underline flex items-center gap-0.5 shrink-0 cursor-pointer"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Añadir archivo</span>
-                </button>
-              </div>
-
-              {(() => {
-                const uploadedLaws = visibleNormativa.filter(
-                  (n, idx, arr) =>
-                    n.isUploaded &&
-                    n.fileName &&
-                    arr.findIndex((other) => other.fileName === n.fileName) === idx
-                );
-                const showGlobalGuideSeparately =
-                  Boolean(uploadedGuideName) &&
-                  !safeSources.some((s) => s.name === uploadedGuideName);
-                const totalLoadedFiles =
-                  safeSources.length +
-                  (showGlobalGuideSeparately ? 1 : 0) +
-                  uploadedLaws.length;
-
-                return (
-                  <div className="space-y-1.5 text-xs">
-                    {showGlobalGuideSeparately && uploadedGuideName && (
-                      <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-slateBlueLight/45 border border-slateBlue/25">
-                        <div className="flex items-center gap-1.5 min-w-0">
-                          <FileText className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                          <span className="truncate font-semibold text-ink" title={uploadedGuideName}>
-                            {uploadedGuideName}
-                          </span>
-                        </div>
-                        <span className="text-[10px] font-mono text-slateBlue bg-white border border-slateBlue/25 px-1.5 py-0.5 rounded whitespace-nowrap shrink-0">
-                          {uploadedGuideName.toLowerCase().endsWith('.json')
-                            ? 'Temario JSON'
-                            : uploadedGuideSize || 'Guía Base'}
-                        </span>
-                      </div>
-                    )}
-
-                    {safeSources.map((src) => (
-                      <div
-                        key={src.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-paperDark border border-slate-200"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => onOpenPdfModal(topic.id, src.id)}
-                          className="truncate font-medium text-ink hover:text-slateBlue text-left flex items-center gap-1.5 min-w-0 cursor-pointer"
-                          title={src.name}
-                        >
-                          <ExternalLink className="w-3 h-3 text-slateBlue shrink-0" />
-                          <span className="truncate">{src.name}</span>
-                        </button>
-                        <div className="flex items-center gap-1.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => onOpenPdfModal(topic.id, src.id)}
-                            className="text-[10px] font-mono text-slateBlue bg-white border border-slateBlue/25 px-1.5 py-0.5 rounded hover:bg-slateBlueLight transition-colors whitespace-nowrap cursor-pointer"
-                          >
-                            {src.bookmark ? `#${src.bookmark}` : src.pages}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              void deletePdfBlob(src.id);
-                              onUpdateTopic(topic.id, {
-                                sources: safeSources.filter((s) => s.id !== src.id),
-                              });
-                              onSaveNow();
-                              setSourcesNotice(`Archivo "${src.name}" quitado de este tema.`);
-                            }}
-                            className="text-inkMuted hover:text-red-600 p-0.5 cursor-pointer"
-                            aria-label={`Quitar ${src.name}`}
-                            title={`Quitar ${src.name}`}
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-
-                    {uploadedLaws.map((law) => (
-                      <div
-                        key={law.id}
-                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-salviaLight/40 border border-salvia/25"
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setViewingNormativa(law)}
-                          className="flex items-center gap-1.5 min-w-0 text-left hover:text-slateBlue cursor-pointer"
-                          title={`Consultar ${law.fileName}`}
-                        >
-                          <FileText className="w-3.5 h-3.5 text-salvia shrink-0" />
-                          <span className="truncate font-medium text-ink">
-                            {law.fileName}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setViewingNormativa(law)}
-                          className="text-[10px] font-mono text-salvia bg-white border border-salvia/25 px-1.5 py-0.5 rounded hover:bg-salviaLight whitespace-nowrap shrink-0 cursor-pointer"
-                        >
-                          Consultar
-                        </button>
-                      </div>
-                    ))}
-
-                    {totalLoadedFiles === 0 && (
-                      <div className="p-2.5 rounded-lg bg-paper border border-dashed border-slate-300 text-center space-y-1.5">
-                        <p className="text-[11px] text-inkMuted italic">
-                          Sin archivos adjuntos todavía. Añade un PDF, TXT o JSON local para usarlo como fuente.
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => onOpenPdfModal(topic.id, null)}
-                          className="text-[11px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1"
-                        >
-                          <Bookmark className="w-3 h-3" />
-                          <span>Configurar enlace a página / marcador PDF</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {sourcesNotice && (
-                      <p className="text-[11px] text-salvia font-medium bg-salviaLight/60 border border-salvia/25 rounded-lg px-2.5 py-1.5">
-                        {sourcesNotice}
-                      </p>
-                    )}
-                  </div>
-                );
-              })()}
-
-              <input
-                ref={summarizePdfInputRef}
-                type="file"
-                accept=".pdf,.txt,.md,.json"
-                onChange={(e) => void handlePickPdfAndSummarize(e)}
-                className="hidden"
-              />
-              <button
-                type="button"
-                disabled={pdfSummarizing}
-                onClick={handleAutoSummarizeFromExistingOrUpload}
-                title="Selecciona un PDF (o TXT/JSON) para volcar su contenido íntegro y completo en las Cajas 1–4. Después puedes resumirlo con el botón verde de arriba."
-                className="w-full py-2 px-3 rounded-lg bg-slateBlueLight/80 hover:bg-blue-100 border border-slateBlue/25 text-xs font-semibold text-slateBlue flex items-center justify-center gap-1.5 transition-colors disabled:opacity-60 cursor-pointer"
-              >
-                {pdfSummarizing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {pdfSummarizing
-                    ? (pdfStepLabel ?? 'Volcando contenido íntegro...')
-                    : 'Autocompletar Cajas 1–4 desde PDF'}
                 </span>
-              </button>
-
-              <div className="text-[11px] bg-salviaLight/50 p-2.5 rounded-lg text-salvia font-medium flex items-start gap-2">
-                <Lightbulb className="w-4 h-4 shrink-0 mt-0.5" />
-                <div>
-                  <strong>Tip Tribunal:</strong> {topic.tribunalTip}
-                </div>
+                <span className="font-mono text-inkMuted text-[11px]">
+                  Objetivo: 750 palabras (2 caras de examen a mano)
+                </span>
               </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  onSaveNow();
-                  onGoToBlankSheet(topic.id);
-                }}
-                className="w-full py-2 px-3 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-xs font-semibold text-ink transition-colors"
+              <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
+                <div
+                  className={`${extensionStatus.bar} h-full rounded-full transition-all duration-300`}
+                  style={{ width: `${ratioPercent}%` }}
+                />
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <span
+                className={`text-xs font-bold px-2 py-1 rounded-md border font-mono tabular-nums whitespace-nowrap ${extensionStatus.cls}`}
               >
-                Practicar este tema en Folio en Blanco →
-              </button>
+                {extensionStatus.label}
+              </span>
             </div>
           </div>
-          )}
-
-          {/* PANEL DERECHO: Editor Estructurado en 4 Cajas */}
-          <div className={`${expandedEditor ? 'lg:col-span-12' : 'lg:col-span-9'} space-y-3`}>
-            {/* Barra de Progreso de Palabras y Expansión de Anchura */}
-            <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-3">
-              <div className="flex-1 min-w-[240px]">
-                <div className="flex justify-between text-xs mb-1 gap-2 flex-wrap">
-                  <span className="font-bold text-ink">
-                    Extensión Total:{' '}
-                    <span className="font-mono tabular-nums text-salvia">
-                      {totalWords} palabras
-                    </span>
-                  </span>
-                  <span className="font-mono text-inkMuted text-[11px]">
-                    Objetivo: 750 palabras (2 caras de examen a mano)
-                  </span>
-                </div>
-                <div className="w-full bg-slate-100 rounded-full h-2.5 overflow-hidden">
-                  <div
-                    className={`${extensionStatus.bar} h-full rounded-full transition-all duration-300`}
-                    style={{ width: `${ratioPercent}%` }}
-                  />
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span
-                  className={`text-xs font-bold px-2 py-1 rounded-md border font-mono tabular-nums whitespace-nowrap ${extensionStatus.cls}`}
-                >
-                  {extensionStatus.label}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setExpandedEditor((v) => !v)}
-                  title={expandedEditor ? 'Mostrar panel lateral de fuentes' : 'Ampliar ancho de la zona de texto'}
-                  className="hidden lg:inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-300 bg-paper hover:bg-paperDark text-[11px] font-semibold text-ink transition-colors whitespace-nowrap"
-                >
-                  {expandedEditor ? (
-                    <>
-                      <Minimize2 className="w-3.5 h-3.5 text-slateBlue" />
-                      <span>Mostrar panel</span>
-                    </>
-                  ) : (
-                    <>
-                      <Maximize2 className="w-3.5 h-3.5 text-slateBlue" />
-                      <span>Ampliar texto</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
 
             {/* Control de Versiones y Cambios (siempre visible en todos los temas) */}
             <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
@@ -2171,7 +1976,20 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     </div>
 
                     {versionNotice && (
-                      <p className="text-[11px] text-salvia font-medium">{versionNotice}</p>
+                      <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>{versionNotice}</span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setVersionNotice(null)}
+                          className="p-0.5 rounded hover:bg-white/60 shrink-0 cursor-pointer"
+                          aria-label="Cerrar aviso de versión"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
                     )}
 
                     {auditError && (
@@ -2305,7 +2123,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { intro: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[175px]"
+                minHeightClass="min-h-[160px]"
+                scrollClass="max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -2334,41 +2153,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }}
                 placeholder="Redacta aquí la introducción común de tu bloque..."
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                <span className="text-[10px] text-inkMuted italic">
-                  Se guarda automáticamente en local al editar o descargar
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSaveNow();
-                      setShowPdfPreview(true);
-                    }}
-                    className="px-2.5 py-1 rounded bg-slateBlueLight hover:bg-blue-100 text-[11px] font-semibold text-slateBlue inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y abrir vista previa para descargar PDF"
-                  >
-                    <FileDown className="w-3.5 h-3.5" />
-                    <span>Descargar PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSaveAndDownloadBox(
-                        `Tema ${topic.number} · Caja 1: Introducción`,
-                        topic.intro,
-                        'Caja1_Introduccion',
-                        'docx'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded bg-slateBlue hover:bg-blue-900 text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y descargar archivo Word (.docx) al ordenador"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar Word</span>
-                  </button>
-                </div>
-              </div>
             </div>
 
             {/* Caja 2: Desarrollo Científico y Epígrafes */}
@@ -2416,7 +2200,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { body: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[460px]"
+                minHeightClass="min-h-[280px]"
+                scrollClass="max-h-[450px] overflow-y-auto custom-scroll"
                 accentColor="salvia"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -2445,41 +2230,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }}
                 placeholder="Desarrolla los epígrafes científicos con títulos, negritas y listas..."
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                <span className="text-[10px] text-inkMuted italic">
-                  Se guarda automáticamente en local al editar o descargar
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSaveNow();
-                      setShowPdfPreview(true);
-                    }}
-                    className="px-2.5 py-1 rounded bg-slateBlueLight hover:bg-blue-100 text-[11px] font-semibold text-slateBlue inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y abrir vista previa para descargar PDF"
-                  >
-                    <FileDown className="w-3.5 h-3.5" />
-                    <span>Descargar PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSaveAndDownloadBox(
-                        `Tema ${topic.number} · Caja 2: Desarrollo`,
-                        topic.body,
-                        'Caja2_Desarrollo',
-                        'docx'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded bg-slateBlue hover:bg-blue-900 text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y descargar archivo Word (.docx) al ordenador"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar Word</span>
-                  </button>
-                </div>
-              </div>
             </div>
 
             {/* Caja 3: Conclusión Fija con Proyección Didáctica Foral */}
@@ -2508,7 +2258,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { conclusion: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[175px]"
+                minHeightClass="min-h-[160px]"
+                scrollClass="max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -2537,41 +2288,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }}
                 placeholder="Cierre con Situación de Aprendizaje y normativa foral de Navarra..."
               />
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-slate-100">
-                <span className="text-[10px] text-inkMuted italic">
-                  Se guarda automáticamente en local al editar o descargar
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onSaveNow();
-                      setShowPdfPreview(true);
-                    }}
-                    className="px-2.5 py-1 rounded bg-slateBlueLight hover:bg-blue-100 text-[11px] font-semibold text-slateBlue inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y abrir vista previa para descargar PDF"
-                  >
-                    <FileDown className="w-3.5 h-3.5" />
-                    <span>Descargar PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleSaveAndDownloadBox(
-                        `Tema ${topic.number} · Caja 3: Conclusión`,
-                        topic.conclusion,
-                        'Caja3_Conclusion',
-                        'docx'
-                      )
-                    }
-                    className="px-2.5 py-1 rounded bg-slateBlue hover:bg-blue-900 text-[11px] font-semibold text-white inline-flex items-center gap-1 cursor-pointer"
-                    title="Guardar local y descargar archivo Word (.docx) al ordenador"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Descargar Word</span>
-                  </button>
-                </div>
-              </div>
             </div>
 
             {/* Caja 4: Mnemotecnias y Esquemas de Pizarra */}
@@ -2695,64 +2411,14 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               )}
             </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      {/* Modal Vista Previa Impresión PDF (2 Caras) */}
-      {showPdfPreview ? (
+      {/* Modal Vista Previa PDF (Descarga directa de Tema Completo Unificado) */}
+      {showPdfPreview && (
         <TopicPrintPreviewModal
           topic={topic}
           specialty={specialty}
           onClose={() => setShowPdfPreview(false)}
-        />
-      ) : (
-        <div className="hidden print-only-sheet font-serif text-sm leading-relaxed text-slate-900 space-y-4">
-          <div className="border-b border-slate-300 pb-2 flex justify-between items-baseline">
-            <strong className="font-sans text-sm">
-              TEMA {topic.number}: {topic.title}
-            </strong>
-            <span className="font-sans text-xs text-slate-600">{specialtyObj.label}</span>
-          </div>
-          <div>
-            <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
-              1. Introducción
-            </h4>
-            <SafeRichTextView value={topic.intro} />
-          </div>
-          <div>
-            <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
-              2. Desarrollo
-            </h4>
-            <SafeRichTextView
-              value={stripHtmlToPlainText(topic.body).trim() ? topic.body : jsonContent}
-            />
-          </div>
-          <div className="print-page-break pt-2">
-            <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
-              3. Conclusión y Trasposición Didáctica en Navarra ({topic.normativaCode})
-            </h4>
-            <SafeRichTextView value={topic.conclusion} />
-          </div>
-          {safeMnemonics.length > 0 && (
-            <div className="pt-3 border-t border-slate-300">
-              <h4 className="font-sans text-xs font-bold uppercase text-slate-700 mb-1">
-                4. Reglas Mnemotécnicas
-              </h4>
-              <ul className="list-disc pl-5 space-y-1 text-xs">
-                {safeMnemonics.map((m) => (
-                  <li key={m.id}>
-                    <strong>{m.title}:</strong> {m.detail}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      )}
-      {viewingNormativa && (
-        <NormativaViewerModal
-          item={viewingNormativa}
-          onClose={() => setViewingNormativa(null)}
         />
       )}
 

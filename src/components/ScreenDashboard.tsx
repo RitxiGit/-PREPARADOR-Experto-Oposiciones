@@ -1,74 +1,55 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
-  Bookmark,
+  Check,
   ChevronDown,
   Clock,
   Download,
   FileDown,
   FileText,
-  FileUp,
   Layers,
   LayoutGrid,
-  Loader2,
   Search,
   Sparkles,
   X,
 } from 'lucide-react';
 import { SPECIALTIES } from '../data/initialData';
-import type { NormativaItem, TopicItem, TopicStatus, TribunalConfig } from '../types';
+import type { TopicItem, TopicStatus, TribunalConfig } from '../types';
 import { downloadTopicAsDocx } from '../utils/exporters';
-import { savePdfBlob } from '../utils/pdfStorage';
-import { summarizePdfIntoTopicBoxes } from '../utils/pdfSummarize';
-import { calculateAtLeastOneProbability, countWords } from '../utils/probability';
-import { stripHtmlToPlainText } from '../utils/richText';
-import { parseTopicsJsonFile } from '../utils/syllabusParser';
-import { formatExactTimestamp } from '../utils/versionHistory';
-import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
+import { calculateAtLeastOneProbability } from '../utils/probability';
+import { getTopicSynergyInfo } from '../utils/synergyEngine';
+import { getTopicBriefSummary, sortTopicsSelectedFirstNumeric } from '../utils/topicHelpers';
 import { InfoButton } from './InfoButton';
+import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 
 interface ScreenDashboardProps {
   topics: TopicItem[];
   tribunal: TribunalConfig;
-  normativa: NormativaItem[];
   reviewSessionsCount: number;
   streakDays: number;
   onOpenTopic: (topicId: string) => void;
   onStartBlankSheet: (topicId: string) => void;
-  onOpenPdfModal: (topicId: string, sourceId?: string | null) => void;
-  onUpsertTopicsFromPdf: (importedTopics: TopicItem[]) => void;
-  onLoadTopicsFromJson?: (
-    importedTopics: TopicItem[],
-    fileName: string,
-    sizeLabel: string
-  ) => void;
   onToggleTopicSelection: (topicId: string) => void;
+  onToggleTopicStudied: (topicId: string) => void;
   onOptimizeBlock: (blockName: string) => void;
 }
 
 export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   topics,
   tribunal,
-  normativa,
   reviewSessionsCount,
   streakDays,
   onOpenTopic,
   onStartBlankSheet,
-  onOpenPdfModal,
-  onUpsertTopicsFromPdf,
-  onLoadTopicsFromJson,
   onToggleTopicSelection,
+  onToggleTopicStudied,
   onOptimizeBlock,
 }) => {
-  const multiPdfInputRef = useRef<HTMLInputElement>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TopicStatus>('all');
   const [selectionScope, setSelectionScope] = useState<'selected' | 'all'>('all');
-  const [viewMode, setViewMode] = useState<'blocks' | 'grid'>('blocks');
+  const [viewMode, setViewMode] = useState<'blocks' | 'grid'>('grid');
 
-  const [importProgress, setImportProgress] = useState<string | null>(null);
-  const [importError, setImportError] = useState<string | null>(null);
-  const [importSuccess, setImportSuccess] = useState<string | null>(null);
   const [blockNotice, setBlockNotice] = useState<string | null>(null);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
 
@@ -80,22 +61,10 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     : null;
 
   useEffect(() => {
-    if (!importSuccess) return;
-    const t = window.setTimeout(() => setImportSuccess(null), 5000);
-    return () => window.clearTimeout(t);
-  }, [importSuccess]);
-
-  useEffect(() => {
     if (!blockNotice) return;
     const t = window.setTimeout(() => setBlockNotice(null), 5000);
     return () => window.clearTimeout(t);
   }, [blockNotice]);
-
-  useEffect(() => {
-    if (!importError) return;
-    const t = window.setTimeout(() => setImportError(null), 5000);
-    return () => window.clearTimeout(t);
-  }, [importError]);
 
   useEffect(() => {
     if (!downloadNotice) return;
@@ -147,7 +116,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   const filteredTopics = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const baseList = selectionScope === 'selected' ? selectedTopics : topics;
-    return baseList.filter((topic) => {
+    const matched = baseList.filter((topic) => {
       if (!topic) return false;
       const matchesStatus = statusFilter === 'all' || topic.status === statusFilter;
       if (!matchesStatus) return false;
@@ -158,6 +127,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         String(topic.block ?? '').toLowerCase().includes(q)
       );
     });
+    return sortTopicsSelectedFirstNumeric(matched);
   }, [selectionScope, selectedTopics, topics, searchQuery, statusFilter]);
 
   const groupedBlocks = useMemo(() => {
@@ -171,196 +141,18 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
         groups.set(blockName, [topic]);
       }
     }
-    return Array.from(groups.entries());
+    return Array.from(groups.entries()).map(([blockName, list]) => [
+      blockName,
+      sortTopicsSelectedFirstNumeric(list),
+    ] as const);
   }, [filteredTopics]);
 
   const readyProgressPercent =
-    selectedTopics.length > 0
-      ? Math.round((readyTopics.length / selectedTopics.length) * 100)
-      : 0;
-
-  const handleImportTopicPdfs = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const fileList = e.target.files;
-    if (!fileList || fileList.length === 0) return;
-
-    const files = Array.from(fileList);
-    e.target.value = '';
-
-    const verifiedCodes = normativa.filter((n) => n.verified).map((n) => n.code);
-    const normativaCodes =
-      verifiedCodes.length > 0 ? verifiedCodes : normativa.slice(0, 3).map((n) => n.code);
-    const existingBlocks = Array.from(new Set(topics.map((t) => t.block).filter(Boolean)));
-
-    setImportError(null);
-    setImportSuccess(null);
-
-    const imported: TopicItem[] = [];
-    let jsonTopicsImported = 0;
-    let pdfTopicsImported = 0;
-
-    try {
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        setImportProgress(`Analizando y agrupando (${i + 1}/${files.length}): ${file.name}...`);
-
-        const isJson =
-          file.type === 'application/json' || file.name.toLowerCase().endsWith('.json');
-        if (isJson) {
-          const jsonText = await file.text();
-          const parsedFromJson = parseTopicsJsonFile(
-            jsonText,
-            file.name,
-            normativaCodes[0] || 'DF 67/2022'
-          );
-          if (!parsedFromJson || parsedFromJson.length === 0) {
-            throw new Error(
-              `El archivo "${file.name}" no contiene un formato JSON de temario válido ({ "titulo": "...", "contenido": [{ "tema": 1, "titulo": "...", "contenido": "..." }] }).`
-            );
-          }
-
-          const sizeKb = Math.max(1, Math.round(file.size / 1024));
-          const sizeLabel =
-            sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
-
-          if (files.length === 1 && parsedFromJson.length > 1 && onLoadTopicsFromJson) {
-            const jsonBlobId = `src-json-master-${Date.now()}`;
-            await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
-            await savePdfBlob('master-guide', file, file.name, 'master-guide');
-            onLoadTopicsFromJson(parsedFromJson, file.name, sizeLabel);
-            setSelectionScope('all');
-            setViewMode('blocks');
-            const developedCount = parsedFromJson.filter(
-              (t) => t.status === 'ready' && (t.intro || t.body || t.conclusion)
-            ).length;
-            setImportSuccess(
-              developedCount > 0
-                ? `Cargados ${parsedFromJson.length} temas desde "${file.name}" (${developedCount} con esquema sintetizado en Cajas 1, 2 y 3).`
-                : `Cargados ${parsedFromJson.length} temas desde "${file.name}" con sus números, títulos reales y contenidos agrupados por bloques.`
-            );
-            return;
-          }
-
-          const jsonBlobId = `src-json-${Date.now()}-${i}`;
-          await savePdfBlob(jsonBlobId, file, file.name, parsedFromJson[0].id);
-          imported.push(...parsedFromJson);
-          jsonTopicsImported += parsedFromJson.length;
-          continue;
-        }
-
-        const matchNum = file.name.match(/\b(\d{1,2})\b/);
-        const fallbackNumber = matchNum
-          ? matchNum[1].padStart(2, '0')
-          : String(topics.length + i + 1).padStart(2, '0');
-
-        const summary = await summarizePdfIntoTopicBoxes({
-          file,
-          fileName: file.name,
-          specialty: specialtyObj.label,
-          normativaList: normativaCodes,
-          fallbackNumber,
-          existingBlocks,
-        });
-
-        const paddedNumber = (summary.topicNumber || fallbackNumber)
-          .replace(/\D/g, '')
-          .slice(0, 2)
-          .padStart(2, '0');
-
-        const sourceId = `src-pdf-${Date.now()}-${i}`;
-        const isPdf =
-          file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
-        if (isPdf) {
-          await savePdfBlob(sourceId, file);
-        }
-
-        const nowLabel = formatExactTimestamp();
-
-        const totalSummaryWords = countWords(
-          `${summary.intro}\n${summary.body}\n${summary.conclusion}`
-        );
-
-        const mappedMnemonics = (summary.mnemonics ?? []).map((mn, idx) => ({
-          id: `mn-pdf-${Date.now()}-${i}-${idx}`,
-          title: mn.title,
-          detail: mn.detail,
-        }));
-
-        imported.push({
-          id: `tema-pdf-${paddedNumber}-${Date.now()}-${i}`,
-          number: paddedNumber,
-          title: summary.topicTitle || file.name.replace(/\.(pdf|txt)$/i, ''),
-          block: summary.block || 'Temario Importado',
-          status: totalSummaryWords >= 550 ? 'ready' : 'drafting',
-          synergyWith: null,
-          synergyLabel: 'Sinergia de Bloque',
-          isNavarraSpecific: false,
-          tanda: 1,
-          selected: true,
-          normativaCode: summary.normativaCode || normativaCodes[0] || 'DF 67/2022',
-          aulaApplication: summary.aulaApplication || 'Situación de Aprendizaje en Navarra.',
-          tribunalTip:
-            summary.tribunalTip ||
-            'Relaciona los saberes básicos con el Decreto Foral 67/2022 y medidas DUA.',
-          intro: summary.intro,
-          body: summary.body,
-          conclusion: summary.conclusion,
-          pdfStartPage: 1,
-          versions: [
-            {
-              id: `ver-ai-${Date.now()}-${i}`,
-              versionNumber: 1,
-              originLabel: 'Resumen IA Normativa',
-              label: 'v1 · Resumen IA Normativa',
-              createdAt: nowLabel,
-              intro: summary.intro,
-              body: summary.body,
-              conclusion: summary.conclusion,
-              mnemonics: mappedMnemonics,
-            },
-          ],
-          mnemonics: mappedMnemonics,
-          sources: isPdf
-            ? [
-                {
-                  id: sourceId,
-                  name: file.name,
-                  pages: 'Pág 1',
-                  startPage: 1,
-                  hasLocalFile: true,
-                },
-              ]
-            : [],
-          lastModified: 'ahora',
-          lastStudiedDaysAgo: 0,
-          nextReviewStage: 'R1',
-        });
-        pdfTopicsImported += 1;
-      }
-
-      if (imported.length > 0) {
-        onUpsertTopicsFromPdf(imported);
-        setViewMode('blocks');
-        setSelectionScope('all');
-        if (jsonTopicsImported > 0 && pdfTopicsImported === 0) {
-          setImportSuccess(
-            `${jsonTopicsImported} ${jsonTopicsImported === 1 ? 'tema cargado' : 'temas cargados'} desde JSON y sincronizados por bloques con su título y contenido.`
-          );
-        } else {
-          setImportSuccess(
-            `${imported.length} ${imported.length === 1 ? 'tema incorporado' : 'temas incorporados'} y agrupados por bloques normativos. Puedes seleccionarlos, imprimirlos o abrir su editor.`
-          );
-        }
-      }
-    } catch (err: unknown) {
-      setImportError(
-        err instanceof Error
-          ? err.message
-          : 'No se pudo procesar el archivo seleccionado.'
-      );
-    } finally {
-      setImportProgress(null);
-    }
-  };
+    tribunal.targetTopics > 0
+      ? Math.min(100, Math.round((readyTopics.length / tribunal.targetTopics) * 100))
+      : selectedTopics.length > 0
+        ? Math.round((readyTopics.length / selectedTopics.length) * 100)
+        : 0;
 
   const handleCardExportDocx = async (topic: TopicItem) => {
     setExportingDocxId(topic.id);
@@ -373,59 +165,44 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   };
 
   const renderTopicCard = (topic: TopicItem) => {
-    const effectiveBody = stripHtmlToPlainText(topic.body).trim()
-      ? topic.body
-      : topic.jsonContent ?? '';
-    const totalWords = countWords(`${topic.intro}\n${effectiveBody}\n${topic.conclusion}`);
     const isReady = topic.status === 'ready';
     const isDrafting = topic.status === 'drafting';
-
-    const badgeStyle = isReady
-      ? 'bg-salviaLight text-salvia border-salvia/30'
-      : isDrafting
-        ? 'bg-amberLight text-amberAlert border-amber-300'
-        : 'bg-slate-100 text-inkMuted border-slate-200';
+    const syn = getTopicSynergyInfo(topic, topics);
+    const briefSummary = getTopicBriefSummary(topic, syn);
 
     const statusText = isReady
-      ? 'Listo (100%)'
+      ? 'Completado'
       : isDrafting
-        ? `Redactando (${Math.min(90, Math.max(25, Math.round((totalWords / 750) * 100)))}%)`
+        ? 'En curso'
         : 'Pendiente';
 
-    const numBoxStyle = isReady
-      ? 'bg-slateBlueLight text-slateBlue'
+    const statusTextColor = isReady
+      ? 'text-salvia font-semibold'
       : isDrafting
-        ? 'bg-amberLight text-amberAlert'
-        : 'bg-slate-200/70 text-inkMuted';
-
-    const safeSources = Array.isArray(topic.sources) ? topic.sources : [];
-    const safeMnemonics = Array.isArray(topic.mnemonics) ? topic.mnemonics : [];
-    const primaryPdf = safeSources[0];
-    const pdfLinkLabel = topic.pdfStartPage
-      ? `PDF pág. ${topic.pdfStartPage}`
-      : primaryPdf
-        ? `PDF · ${primaryPdf.pages}`
-        : 'PDF';
+        ? 'text-amberAlert font-semibold'
+        : 'text-inkMuted';
 
     const isExportMenuOpen = openExportCardId === topic.id;
 
     return (
       <div
         key={topic.id}
-        className={`rounded-xl p-3.5 transition-all bg-paper flex flex-col justify-between ${
-          !topic.selected
-            ? 'border border-dashed border-slate-300 opacity-85'
-            : topic.id === 'tema-04'
-              ? 'border-2 border-slateBlue/40 shadow-xs'
-              : 'border border-slate-200 shadow-xs'
+        className={`rounded-xl p-2.5 sm:p-3 transition-all bg-paper flex flex-col justify-between ${
+          topic.selected
+            ? 'border border-slateBlue/35 bg-white shadow-2xs'
+            : 'border border-dashed border-slate-300 opacity-85'
         }`}
       >
         <div>
           <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
               <label
-                className="inline-flex items-center gap-1 cursor-pointer select-none"
-                title="Seleccionar este tema para incluirlo en tu temario de estudio"
+                className="inline-flex items-center cursor-pointer select-none shrink-0"
+                title={
+                  topic.selected
+                    ? 'Tema incluido en Mi Selección (clic para desmarcar)'
+                    : 'Incluir este tema en Mi Selección'
+                }
               >
                 <input
                   type="checkbox"
@@ -435,101 +212,117 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                   aria-label={`Seleccionar Tema ${topic.number}`}
                 />
               </label>
-              <div
-                className={`px-2 py-0.5 rounded-md flex items-center justify-center font-mono font-bold text-[11px] shrink-0 whitespace-nowrap ${numBoxStyle}`}
-              >
-                TEMA {topic.number}
-              </div>
+              <span className="font-mono font-bold text-[11px] text-slateBlue tabular-nums whitespace-nowrap">
+                Tema {topic.number}
+              </span>
+              <span className="text-slate-300 text-[10px]" aria-hidden="true">
+                ·
+              </span>
+              <span className="text-[10px] font-mono text-inkMuted whitespace-nowrap">
+                Tanda {topic.tanda}
+              </span>
             </div>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border whitespace-nowrap ${badgeStyle}`}
-            >
-              {statusText}
-            </span>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className={`text-[10px] whitespace-nowrap ${statusTextColor}`}>
+                {statusText}
+              </span>
+              <button
+                type="button"
+                onClick={() => onToggleTopicStudied(topic.id)}
+                aria-pressed={isReady}
+                aria-label={
+                  isReady
+                    ? `Desmarcar Tema ${topic.number} como estudiado`
+                    : `Marcar Tema ${topic.number} como estudiado`
+                }
+                title={
+                  isReady
+                    ? 'Estudiado / Completado (clic para desmarcar)'
+                    : 'Marcar como estudiado / completado (✓)'
+                }
+                className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isReady
+                    ? 'bg-salvia text-white border-salvia hover:bg-emerald-800'
+                    : 'bg-white text-slate-400 border-slate-200 hover:border-salvia/60 hover:text-salvia'
+                }`}
+              >
+                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+              </button>
+            </div>
           </div>
 
           <button
             type="button"
             onClick={() => onOpenTopic(topic.id)}
-            className="text-left w-full group mt-2.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
+            className="text-left w-full group mt-1.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
           >
-            <h3 className="text-xs font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug">
+            <h3 className="text-xs font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug line-clamp-2">
               {topic.title}
             </h3>
           </button>
-          <p className="text-[11px] text-inkMuted mt-1 leading-snug">
-            {totalWords} palabras · {safeMnemonics.length} esquemas · {topic.block || 'Bloque General'}
+
+          <p className="text-[11px] text-inkMuted mt-1 leading-snug line-clamp-2">
+            {briefSummary}
           </p>
         </div>
 
-        <div className="mt-3 pt-2 border-t border-slate-200 flex items-center justify-between gap-1.5 text-[11px] w-full">
-          <div className="flex items-center gap-1">
+        <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px] w-full">
+          <div className="relative">
             <button
               type="button"
-              onClick={() => onOpenPdfModal(topic.id, primaryPdf?.id ?? null)}
-              title="Abrir sección o marcador del PDF de este tema"
-              className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold text-slateBlue bg-slateBlueLight/70 hover:bg-slateBlueLight px-1.5 py-0.5 rounded border border-slateBlue/20 transition-colors whitespace-nowrap"
+              onClick={(e) => {
+                e.stopPropagation();
+                setOpenExportCardId((curr) => (curr === topic.id ? null : topic.id));
+              }}
+              aria-expanded={isExportMenuOpen}
+              aria-haspopup="menu"
+              title="Descargar en PDF o Word"
+              className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-2 py-1 rounded border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
             >
-              <Bookmark className="w-3 h-3 shrink-0" />
-              <span>{pdfLinkLabel}</span>
+              <Download className="w-3 h-3 text-slateBlue shrink-0" />
+              <span>{exportingDocxId === topic.id ? '...' : 'Descargar'}</span>
+              <ChevronDown className="w-2.5 h-2.5 text-inkMuted shrink-0" />
             </button>
 
-            <div className="relative">
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setOpenExportCardId((curr) => (curr === topic.id ? null : topic.id));
-                }}
-                aria-expanded={isExportMenuOpen}
-                aria-haspopup="menu"
-                title="Descargar en PDF o Word"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-1.5 py-0.5 rounded border border-slate-300 transition-colors whitespace-nowrap cursor-pointer"
+            {isExportMenuOpen && (
+              <div
+                role="menu"
+                onClick={(e) => e.stopPropagation()}
+                className="absolute left-0 bottom-full mb-1.5 w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30"
               >
-                <Download className="w-3 h-3 text-slateBlue shrink-0" />
-                <span>{exportingDocxId === topic.id ? '...' : 'Descargar'}</span>
-                <ChevronDown className="w-2.5 h-2.5 text-inkMuted shrink-0" />
-              </button>
-
-              {isExportMenuOpen && (
-                <div
-                  role="menu"
-                  onClick={(e) => e.stopPropagation()}
-                  className="absolute left-0 bottom-full mb-1.5 w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30"
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenExportCardId(null);
+                    setPreviewTopicId(topic.id);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
                 >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenExportCardId(null);
-                      setPreviewTopicId(topic.id);
-                    }}
-                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
-                  >
-                    <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                    <span>PDF (2 caras)</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setOpenExportCardId(null);
-                      void handleCardExportDocx(topic);
-                    }}
-                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2"
-                  >
-                    <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                    <span>Word (.docx)</span>
-                  </button>
-                </div>
-              )}
-            </div>
+                  <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                  <span>PDF completo</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setOpenExportCardId(null);
+                    void handleCardExportDocx(topic);
+                  }}
+                  className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                >
+                  <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                  <span>Word (.docx)</span>
+                </button>
+              </div>
+            )}
           </div>
 
           <button
             type="button"
             onClick={() => onOpenTopic(topic.id)}
-            className="font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap shrink-0"
+            className="font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <span>{isReady ? 'Abrir editor' : 'Continuar'}</span>
             <ArrowRight className="w-3 h-3" />
@@ -566,7 +359,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => onStartBlankSheet(priorityTopic.id)}
-                className="whitespace-nowrap shrink-0 px-4 py-2.5 bg-amberAlert hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors"
+                className="whitespace-nowrap shrink-0 px-4 py-2.5 bg-amberAlert hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
               >
                 <Clock className="w-4 h-4 shrink-0" />
                 <span>Iniciar Reto Cronometrado</span>
@@ -592,11 +385,11 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
 
           <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
             <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
-              Temas Listos (Redactados)
+              Temas Estudiados (✓)
             </span>
             <div className="flex items-baseline gap-2 font-mono tabular-nums">
               <span className="text-2xl font-black text-salvia">{readyTopics.length}</span>
-              <span className="text-xs text-inkMuted">/ {selectedTopics.length}</span>
+              <span className="text-xs text-inkMuted">/ {tribunal.targetTopics} meta</span>
             </div>
             <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
               <div
@@ -637,59 +430,20 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-                Carpetas por Bloques y Selección de Temas
+                Temario y Progreso de Estudio
               </h2>
               <p className="text-[11px] text-inkMuted mt-0.5">
-                Marca el check para elegir qué temas usar en tu plan, descarga desde el desplegable o pulsa &ldquo;Abrir editor&rdquo;.
+                Los temas marcados en tu selección aparecen primero ordenados numéricamente. Pulsa el tic (✓) al completar un tema.
               </p>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <input
-                ref={multiPdfInputRef}
-                type="file"
-                accept=".pdf,.txt,.md,.json"
-                multiple
-                onChange={(e) => void handleImportTopicPdfs(e)}
-                className="hidden"
-              />
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  disabled={Boolean(importProgress)}
-                  onClick={() => multiPdfInputRef.current?.click()}
-                  className="px-3 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                >
-                  {importProgress ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                  ) : (
-                    <FileUp className="w-3.5 h-3.5 shrink-0" />
-                  )}
-                  <span>
-                    {importProgress ? 'Procesando archivos...' : 'Subir PDFs / JSON de Temas'}
-                  </span>
-                </button>
-                <InfoButton guideKey="pdfOfficial" />
-              </div>
-
-              {/* Selector de vista: Bloques vs Cuadrícula */}
+              {/* Selector de vista: Cuadrícula vs Bloques */}
               <div className="flex items-center gap-1 bg-paperDark p-1 rounded-lg border border-slate-200/70 text-[11px]">
                 <button
                   type="button"
-                  onClick={() => setViewMode('blocks')}
-                  className={`px-2 py-1 rounded-md font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
-                    viewMode === 'blocks'
-                      ? 'bg-white text-slateBlue shadow-xs'
-                      : 'text-inkMuted hover:text-ink'
-                  }`}
-                >
-                  <Layers className="w-3 h-3 shrink-0" />
-                  <span>Por bloques</span>
-                </button>
-                <button
-                  type="button"
                   onClick={() => setViewMode('grid')}
-                  className={`px-2 py-1 rounded-md font-semibold flex items-center gap-1 transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 rounded-md font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
                     viewMode === 'grid'
                       ? 'bg-white text-slateBlue shadow-xs'
                       : 'text-inkMuted hover:text-ink'
@@ -698,6 +452,18 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                   <LayoutGrid className="w-3 h-3 shrink-0" />
                   <span>Cuadrícula</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('blocks')}
+                  className={`px-2 py-1 rounded-md font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer ${
+                    viewMode === 'blocks'
+                      ? 'bg-white text-slateBlue shadow-xs'
+                      : 'text-inkMuted hover:text-ink'
+                  }`}
+                >
+                  <Layers className="w-3 h-3 shrink-0" />
+                  <span>Por bloques</span>
+                </button>
               </div>
 
               {/* Alcance: Elegidos vs Todos */}
@@ -705,7 +471,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectionScope('selected')}
-                  className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     selectionScope === 'selected'
                       ? 'bg-white text-ink shadow-xs'
                       : 'text-inkMuted hover:text-ink'
@@ -716,7 +482,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 <button
                   type="button"
                   onClick={() => setSelectionScope('all')}
-                  className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap ${
+                  className={`px-2 py-1 rounded-md font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                     selectionScope === 'all'
                       ? 'bg-white text-ink shadow-xs'
                       : 'text-inkMuted hover:text-ink'
@@ -733,9 +499,9 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               {(
                 [
                   { id: 'all', label: 'Todos los estados' },
-                  { id: 'ready', label: 'Listos' },
-                  { id: 'drafting', label: 'Redactando' },
-                  { id: 'pending', label: 'Pendientes' },
+                  { id: 'pending', label: 'Pendiente' },
+                  { id: 'drafting', label: 'En curso' },
+                  { id: 'ready', label: 'Completado' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -759,32 +525,11 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Filtrar por número, bloque o palabra..."
+                placeholder="Filtrar por número, bloque o título..."
                 className="text-xs bg-paper border border-slate-200 rounded-md pl-7 pr-2.5 py-1.5 focus:outline-none focus:border-slateBlue w-full sm:w-60"
               />
             </div>
           </div>
-
-          {importProgress && (
-            <div className="bg-slateBlueLight/60 border border-slateBlue/25 text-slateBlue rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-center gap-2">
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              <span>{importProgress}</span>
-            </div>
-          )}
-
-          {importSuccess && (
-            <div className="bg-salviaLight/70 border border-salvia/30 text-salvia rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2">
-              <span>{importSuccess}</span>
-              <button
-                type="button"
-                onClick={() => setImportSuccess(null)}
-                className="p-0.5 rounded hover:bg-white/60"
-                aria-label="Cerrar aviso"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
 
           {blockNotice && (
             <div className="bg-salviaLight/70 border border-salvia/30 text-salvia rounded-lg px-3.5 py-2.5 text-xs font-medium flex items-center justify-between gap-2">
@@ -792,7 +537,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setBlockNotice(null)}
-                className="p-0.5 rounded hover:bg-white/60"
+                className="p-0.5 rounded hover:bg-white/60 cursor-pointer"
                 aria-label="Cerrar aviso"
               >
                 <X className="w-3.5 h-3.5" />
@@ -806,24 +551,8 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               <button
                 type="button"
                 onClick={() => setDownloadNotice(null)}
-                className="p-0.5 rounded hover:bg-white/60"
+                className="p-0.5 rounded hover:bg-white/60 cursor-pointer"
                 aria-label="Cerrar aviso de descarga"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          )}
-
-          {importError && (
-            <div className="bg-amberLight border border-amberAlert/40 text-amber-900 rounded-lg px-3.5 py-2.5 text-xs flex items-center justify-between gap-2">
-              <span>
-                <strong>No se pudo procesar el archivo:</strong> {importError}
-              </span>
-              <button
-                type="button"
-                onClick={() => setImportError(null)}
-                className="p-0.5 rounded hover:bg-amber-200/50"
-                aria-label="Cerrar aviso de error"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -842,7 +571,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                   setStatusFilter('all');
                   setSelectionScope('all');
                 }}
-                className="text-xs font-semibold text-slateBlue hover:underline"
+                className="text-xs font-semibold text-slateBlue hover:underline cursor-pointer"
               >
                 Mostrar todos los temas disponibles
               </button>
@@ -858,12 +587,15 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-200/80">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <span className="px-2 py-0.5 rounded bg-slateBlueLight text-slateBlue text-[11px] font-bold">
+                        <span className="text-xs font-bold text-slateBlue">
                           {blockName}
+                        </span>
+                        <span className="text-slate-300 text-xs" aria-hidden="true">
+                          ·
                         </span>
                         <span className="text-[11px] font-mono text-inkMuted tabular-nums">
                           {blockTopics.length} {blockTopics.length === 1 ? 'tema' : 'temas'} ·{' '}
-                          {blockReadyCount} {blockReadyCount === 1 ? 'listo' : 'listos'}
+                          {blockReadyCount} {blockReadyCount === 1 ? 'completado' : 'completados'}
                         </span>
                       </div>
 
@@ -888,7 +620,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                       )}
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
                       {blockTopics.map(renderTopicCard)}
                     </div>
                   </div>
@@ -896,7 +628,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               })}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
               {filteredTopics.map(renderTopicCard)}
             </div>
           )}

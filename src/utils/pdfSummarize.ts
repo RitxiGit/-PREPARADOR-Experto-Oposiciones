@@ -1,4 +1,8 @@
+import * as pdfjsLib from 'pdfjs-dist';
+import pdfjsWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import type { AiCompareResult, AiFeedbackResult } from '../types';
+
+pdfjsLib.GlobalWorkerOptions.workerSrc = pdfjsWorkerUrl;
 
 export interface SummarizedTopicPayload {
   topicNumber: string;
@@ -30,6 +34,8 @@ export interface CondensedTopicAiPayload {
   resumenFicha: string;
 }
 
+const CLIENT_RETRY_DELAYS_MS = [2000, 4000, 8000];
+
 export function cleanAndParseJsonText<T>(rawText: string): T {
   let cleaned = (rawText ?? '').trim();
   if (cleaned.startsWith('<')) {
@@ -58,38 +64,73 @@ export async function safePostApiJson<T>(
   payload: unknown,
   defaultErrorMessage: string
 ): Promise<T> {
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload),
-  });
+  let lastError: Error | null = null;
 
-  const rawText = await response.text();
-  if (rawText.trimStart().startsWith('<')) {
-    throw new Error(
-      'El endpoint de IA devolvió una página HTML en lugar de JSON. Recarga la aplicación o reduce el tamaño de los PDFs adjuntos.'
-    );
-  }
-
-  let parsed: Record<string, unknown>;
-  try {
-    parsed = cleanAndParseJsonText<Record<string, unknown>>(rawText);
-  } catch (err: unknown) {
-    if (!response.ok) {
-      throw new Error(`${defaultErrorMessage} (HTTP ${response.status})`);
+  for (let attempt = 0; attempt <= CLIENT_RETRY_DELAYS_MS.length; attempt += 1) {
+    let response: Response;
+    try {
+      response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+    } catch (networkErr: unknown) {
+      lastError =
+        networkErr instanceof Error
+          ? networkErr
+          : new Error(defaultErrorMessage);
+      if (attempt < CLIENT_RETRY_DELAYS_MS.length) {
+        await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+      throw lastError;
     }
-    throw err instanceof Error ? err : new Error(defaultErrorMessage);
-  }
 
-  if (!response.ok) {
+    const rawText = await response.text();
+    if (rawText.trimStart().startsWith('<')) {
+      if ((response.status === 503 || response.status === 429) && attempt < CLIENT_RETRY_DELAYS_MS.length) {
+        await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+      throw new Error(
+        'El endpoint de IA devolvió una página HTML en lugar de JSON. Recarga la aplicación o reduce el tamaño de los PDFs adjuntos.'
+      );
+    }
+
+    let parsed: Record<string, unknown>;
+    try {
+      parsed = cleanAndParseJsonText<Record<string, unknown>>(rawText);
+    } catch (err: unknown) {
+      if ((response.status === 503 || response.status === 429) && attempt < CLIENT_RETRY_DELAYS_MS.length) {
+        await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(`${defaultErrorMessage} (HTTP ${response.status})`);
+      }
+      throw err instanceof Error ? err : new Error(defaultErrorMessage);
+    }
+
+    if (response.ok) {
+      return parsed as unknown as T;
+    }
+
     const errMsg =
       typeof parsed.error === 'string' && parsed.error.trim()
         ? parsed.error
         : defaultErrorMessage;
-    throw new Error(errMsg);
+    lastError = new Error(errMsg);
+
+    const retryable = response.status === 503 || response.status === 429;
+    const serverExhausted = parsed.retryExhausted === true;
+    if (retryable && !serverExhausted && attempt < CLIENT_RETRY_DELAYS_MS.length) {
+      await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
+      continue;
+    }
+    throw lastError;
   }
 
-  return parsed as unknown as T;
+  throw lastError ?? new Error(defaultErrorMessage);
 }
 
 function blobToBase64(blob: Blob): Promise<string> {
@@ -105,18 +146,172 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
+export async function extractTextFromPdfInBrowser(file: Blob): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const loadingTask = pdfjsLib.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+  });
+  const pdf = await loadingTask.promise;
+
+  try {
+    const pageTexts: string[] = [];
+
+    for (let pageNum = 1; pageNum <= pdf.numPages; pageNum += 1) {
+      const page = await pdf.getPage(pageNum);
+      const content = await page.getTextContent();
+      const lines: string[] = [];
+      let currentLine = '';
+      let prevY: number | null = null;
+
+      for (const item of content.items) {
+        if (!('str' in item)) continue;
+        const textItem = item as {
+          str: string;
+          hasEOL?: boolean;
+          transform?: number[];
+        };
+        const str = textItem.str ?? '';
+        const y = Array.isArray(textItem.transform) ? textItem.transform[5] : null;
+
+        if (prevY !== null && y !== null && Math.abs(y - prevY) > 4) {
+          if (currentLine.trim()) {
+            lines.push(currentLine.trim());
+          }
+          currentLine = str;
+        } else {
+          if (currentLine && str && !currentLine.endsWith(' ') && !str.startsWith(' ')) {
+            currentLine += ' ';
+          }
+          currentLine += str;
+        }
+
+        if (textItem.hasEOL) {
+          if (currentLine.trim()) {
+            lines.push(currentLine.trim());
+          }
+          currentLine = '';
+          prevY = null;
+        } else if (y !== null) {
+          prevY = y;
+        }
+      }
+
+      if (currentLine.trim()) {
+        lines.push(currentLine.trim());
+      }
+
+      const cleanedLines = lines.filter((line) => {
+        if (/^(?:p[aá]g\.?\s*)?\d{1,4}$/i.test(line)) return false;
+        return true;
+      });
+
+      const pageJoined = cleanedLines.join('\n').trim();
+      if (pageJoined) {
+        pageTexts.push(pageJoined);
+      }
+    }
+
+    return pageTexts.join('\n\n').trim();
+  } finally {
+    await loadingTask.destroy();
+  }
+}
+
+export interface NormativaPayloadInput {
+  code: string;
+  title: string;
+  description: string;
+  quote: string;
+  uploadedFileName?: string;
+  uploadedBlob?: Blob | null;
+}
+
+async function prepareUploadedNormativaAttachments(
+  activeNormativas: NormativaPayloadInput[]
+): Promise<{
+  uploadedLawTexts: Array<{ fileName: string; content: string }>;
+  uploadedLawPdfs: Array<{ fileName: string; base64: string }>;
+}> {
+  const uploadedLawPdfs: Array<{ fileName: string; base64: string }> = [];
+  const uploadedLawTexts: Array<{ fileName: string; content: string }> = [];
+
+  for (const law of activeNormativas) {
+    if (!law.uploadedBlob || !law.uploadedFileName) continue;
+    const lower = law.uploadedFileName.toLowerCase();
+    const isPdf = law.uploadedBlob.type === 'application/pdf' || lower.endsWith('.pdf');
+    if (isPdf) {
+      let extracted = '';
+      try {
+        extracted = await extractTextFromPdfInBrowser(law.uploadedBlob);
+      } catch {
+        extracted = '';
+      }
+      if (extracted.replace(/\s+/g, '').length >= 80) {
+        uploadedLawTexts.push({
+          fileName: law.uploadedFileName,
+          content: extracted.slice(0, 25000),
+        });
+      } else if (law.uploadedBlob.size <= 6 * 1024 * 1024 && uploadedLawPdfs.length < 2) {
+        const base64 = await blobToBase64(law.uploadedBlob);
+        uploadedLawPdfs.push({ fileName: law.uploadedFileName, base64 });
+      }
+    } else if (
+      lower.endsWith('.txt') ||
+      lower.endsWith('.md') ||
+      lower.endsWith('.json') ||
+      law.uploadedBlob.type.startsWith('text/') ||
+      law.uploadedBlob.type === 'application/json'
+    ) {
+      const txt = await law.uploadedBlob.text();
+      if (txt.trim()) {
+        uploadedLawTexts.push({
+          fileName: law.uploadedFileName,
+          content: txt.slice(0, 25000),
+        });
+      }
+    }
+  }
+
+  return { uploadedLawTexts, uploadedLawPdfs };
+}
+
 export async function requestAiFeedback(params: {
   topicNumber: string;
   topicTitle: string;
+  block?: string;
   specialty: string;
   intro: string;
   body: string;
   conclusion: string;
   normativaList: string[];
+  activeNormativas?: NormativaPayloadInput[];
 }): Promise<AiFeedbackResult> {
+  const { uploadedLawTexts, uploadedLawPdfs } =
+    Array.isArray(params.activeNormativas) && params.activeNormativas.length > 0
+      ? await prepareUploadedNormativaAttachments(params.activeNormativas)
+      : { uploadedLawTexts: [], uploadedLawPdfs: [] };
+
   return safePostApiJson<AiFeedbackResult>(
     '/api/gemini/feedback',
-    params,
+    {
+      topicNumber: params.topicNumber,
+      topicTitle: params.topicTitle,
+      block: params.block,
+      specialty: params.specialty,
+      intro: params.intro,
+      body: params.body,
+      conclusion: params.conclusion,
+      normativaList: params.normativaList,
+      activeNormativas: (params.activeNormativas ?? []).map((n) => ({
+        code: n.code,
+        title: n.title,
+        description: n.description,
+        quote: n.quote,
+      })),
+      uploadedLawTexts,
+      uploadedLawPdfs,
+    },
     'No se pudo obtener respuesta del servicio IA.'
   );
 }
@@ -199,6 +394,14 @@ export async function preparePdfFilePayload(
     fileName.toLowerCase().endsWith('.pdf');
 
   if (isPdf) {
+    try {
+      const extractedText = await extractTextFromPdfInBrowser(file);
+      if (extractedText.replace(/\s+/g, '').length >= 80) {
+        return { plainText: extractedText };
+      }
+    } catch {
+      // Fall back to base64 PDF only if browser extraction fails or PDF is scanned
+    }
     return { pdfBase64: await blobToBase64(file) };
   }
   return { plainText: await file.text() };
@@ -214,61 +417,11 @@ export async function extractPdfSingleBoxWithAi(params: {
   fallbackNumber?: string;
   existingBlocks?: string[];
 }): Promise<ExtractPdfSingleBoxResponse> {
-  const retryDelaysMs = [2000, 4000, 8000];
-  let lastError: Error | null = null;
-
-  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt += 1) {
-    const response = await fetch('/api/gemini/extract-pdf-box', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
-    });
-
-    const rawText = await response.text();
-    if (rawText.trimStart().startsWith('<')) {
-      if ((response.status === 503 || response.status === 429) && attempt < retryDelaysMs.length) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
-        continue;
-      }
-      throw new Error(
-        'El endpoint de IA devolvió una página HTML en lugar de JSON. Recarga la aplicación o reduce el tamaño del PDF adjunto.'
-      );
-    }
-
-    let parsed: Record<string, unknown>;
-    try {
-      parsed = cleanAndParseJsonText<Record<string, unknown>>(rawText);
-    } catch (err: unknown) {
-      if ((response.status === 503 || response.status === 429) && attempt < retryDelaysMs.length) {
-        await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
-        continue;
-      }
-      if (!response.ok) {
-        throw new Error(`Error al extraer la caja del PDF (HTTP ${response.status})`);
-      }
-      throw err instanceof Error ? err : new Error('Respuesta JSON no válida al extraer el PDF.');
-    }
-
-    if (response.ok) {
-      return parsed as unknown as ExtractPdfSingleBoxResponse;
-    }
-
-    const errMsg =
-      typeof parsed.error === 'string' && parsed.error.trim()
-        ? parsed.error
-        : `Error al extraer la caja del PDF (HTTP ${response.status})`;
-    lastError = new Error(errMsg);
-
-    const retryable = response.status === 503 || response.status === 429;
-    const serverExhausted = parsed.retryExhausted === true;
-    if (retryable && !serverExhausted && attempt < retryDelaysMs.length) {
-      await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
-      continue;
-    }
-    throw lastError;
-  }
-
-  throw lastError ?? new Error('No se pudo extraer la caja del PDF con IA.');
+  return safePostApiJson<ExtractPdfSingleBoxResponse>(
+    '/api/gemini/extract-pdf-box',
+    params,
+    'No se pudo extraer la caja del PDF con IA.'
+  );
 }
 
 export async function overwriteTopicWithAi(params: {
@@ -287,7 +440,15 @@ export async function overwriteTopicWithAi(params: {
     const lower = item.fileName.toLowerCase();
     const isPdf = item.blob.type === 'application/pdf' || lower.endsWith('.pdf');
     if (isPdf) {
-      if (
+      let extracted = '';
+      try {
+        extracted = await extractTextFromPdfInBrowser(item.blob);
+      } catch {
+        extracted = '';
+      }
+      if (extracted.replace(/\s+/g, '').length >= 80) {
+        textSources.push({ fileName: item.fileName, content: extracted.slice(0, 25000) });
+      } else if (
         item.blob.size <= 8 * 1024 * 1024 &&
         accumulatedPdfBytes + item.blob.size <= 14 * 1024 * 1024 &&
         pdfAttachments.length < 3
@@ -357,6 +518,7 @@ export async function summarizeTopicContentWithAi(params: {
   conclusion: string;
   mnemonics: Array<{ title: string; detail: string }>;
   normativaDetails: Array<{ code: string; title: string; quote: string }>;
+  attachedPdfText?: string;
 }): Promise<CondensedTopicAiPayload> {
   const raw = await safePostApiJson<{
     caja1?: string;
@@ -387,43 +549,11 @@ export async function auditTopicNormativaWithAi(params: {
   intro: string;
   body: string;
   conclusion: string;
-  activeNormativas: Array<{
-    code: string;
-    title: string;
-    description: string;
-    quote: string;
-    uploadedFileName?: string;
-    uploadedBlob?: Blob | null;
-  }>;
+  activeNormativas: NormativaPayloadInput[];
 }) {
-  const uploadedLawPdfs: Array<{ fileName: string; base64: string }> = [];
-  const uploadedLawTexts: Array<{ fileName: string; content: string }> = [];
-
-  for (const law of params.activeNormativas) {
-    if (!law.uploadedBlob || !law.uploadedFileName) continue;
-    const lower = law.uploadedFileName.toLowerCase();
-    const isPdf = law.uploadedBlob.type === 'application/pdf' || lower.endsWith('.pdf');
-    if (isPdf) {
-      if (law.uploadedBlob.size <= 6 * 1024 * 1024 && uploadedLawPdfs.length < 2) {
-        const base64 = await blobToBase64(law.uploadedBlob);
-        uploadedLawPdfs.push({ fileName: law.uploadedFileName, base64 });
-      }
-    } else if (
-      lower.endsWith('.txt') ||
-      lower.endsWith('.md') ||
-      lower.endsWith('.json') ||
-      law.uploadedBlob.type.startsWith('text/') ||
-      law.uploadedBlob.type === 'application/json'
-    ) {
-      const txt = await law.uploadedBlob.text();
-      if (txt.trim()) {
-        uploadedLawTexts.push({
-          fileName: law.uploadedFileName,
-          content: txt.slice(0, 20000),
-        });
-      }
-    }
-  }
+  const { uploadedLawTexts, uploadedLawPdfs } = await prepareUploadedNormativaAttachments(
+    params.activeNormativas
+  );
 
   return safePostApiJson<{
     auditedVersionLabel: string;

@@ -28,6 +28,8 @@
     background-color: #FAF9F6;
     color: #1E293B;
     font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.6;
   }
 }
 
@@ -66,7 +68,16 @@
 }
 
 @media print {
-  body {
+  html,
+  body,
+  #root,
+  #root > div,
+  main {
+    display: block !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
     background: #FFFFFF !important;
     color: #0F172A !important;
   }
@@ -76,12 +87,19 @@
   .print-only-sheet {
     display: block !important;
     position: static !important;
+    overflow: visible !important;
     width: 100% !important;
+    height: auto !important;
     max-width: none !important;
+    max-height: none !important;
     box-shadow: none !important;
     border: none !important;
     padding: 0 !important;
     margin: 0 !important;
+  }
+  .print-only-sheet * {
+    overflow: visible !important;
+    max-height: none !important;
   }
   .print-page-break {
     page-break-before: always;
