@@ -59,7 +59,7 @@ import {
   formatExactTimestamp,
   parseVersionMeta,
 } from '../utils/versionHistory';
-import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from '../utils/topicHelpers';
+import { cleanTopicContentArtifacts, hasCurricularIntro, reorderIntroReusableFirst } from '../utils/topicHelpers';
 import {
   appendDictatedContentToEditorValue,
   type SpeechRate,

@@ -24,6 +24,12 @@ const CURRICULAR_START_RE =
 const CURRICULAR_CUES_RE =
   /\b(?:Real Decreto\s*\d+|RD\s*\d+\/\d+|Decreto Foral\s*\d+|DF\s*\d+\/\d+|Orden Foral\s*\d+|OF\s*\d+\/\d+|LOMLOE|LOMCE|LORAFNA|Ley Org[aá]nica\s*\d+\/\d+|Ley Foral\s*\d+\/\d+|establece el curr[ií]culo|curr[ií]culo (?:en la |de la |b[aá]sico |foral )?(?:Educaci[oó]n Secundaria|ESO|Bachillerato)|contribuye al desarrollo de las asignaturas|programaci[oó]n did[aá]ctica de Secundaria|saberes b[aá]sicos)\b/i;
 
+export function hasCurricularIntro(text: string): boolean {
+  const plain = stripHtmlToPlainText(text ?? '').trim();
+  if (!plain) return false;
+  return CURRICULAR_START_RE.test(plain) || CURRICULAR_CUES_RE.test(plain.slice(0, 300));
+}
+
 const CURRICULAR_CONTINUATION_RE =
   /^(?:En todas ellas|Para ello|Si bien|Asimismo|De igual modo|En este sentido|A su vez|Con ello|De este modo|Igualmente|Por su parte,\s+(?:en\s+)?(?:ESO|Bachillerato|la asignatura))/i;
 
