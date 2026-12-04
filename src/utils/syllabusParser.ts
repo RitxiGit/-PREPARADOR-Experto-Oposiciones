@@ -4,6 +4,7 @@ import { safePostApiJson } from './pdfSummarize';
 import { computeSweetSpot } from './probability';
 import { buildRecommendedSynergySelection, getTopicSynergyInfo } from './synergyEngine';
 import { formatExactTimestamp } from './versionHistory';
+import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from './topicHelpers';
 
 export interface ExtractedSyllabusTopic {
   number: string;
@@ -789,9 +790,9 @@ export function parseTopicsJsonFile(
       if (hasEsquemaField) {
         const distributed = distributeEsquemaIntoThreeBoxes(obj.esquema as unknown[]);
         if (distributed.hasContent) {
-          intro = distributed.introHtml;
-          body = distributed.bodyHtml;
-          conclusion = distributed.conclusionHtml;
+          intro = reorderIntroReusableFirst(cleanTopicContentArtifacts(distributed.introHtml));
+          body = cleanTopicContentArtifacts(distributed.bodyHtml);
+          conclusion = cleanTopicContentArtifacts(distributed.conclusionHtml);
           status = 'ready';
           jsonContent = body || undefined;
         } else {
@@ -803,24 +804,21 @@ export function parseTopicsJsonFile(
           jsonContent = undefined;
         }
       } else {
-        const contenido = String(obj.contenido ?? obj.body ?? obj.desarrollo ?? obj.content ?? '').trim();
-        intro = String(
-          obj.intro ??
-            obj.introduccion ??
-            `El estudio de "${title}" constituye un eje curricular esencial en Geografía e Historia (Secundaria) conforme al Decreto Foral 67/2022 de Navarra.`
+        const caja1 = cleanTopicContentArtifacts(
+          String(obj.caja1 ?? obj.intro ?? obj.introduccion ?? '').trim()
         );
-        body =
-          contenido ||
-          String(
-            obj.body ?? obj.desarrollo ?? `Desarrollo científico y base de conocimiento de "${title}".`
-          );
-        conclusion = String(
-          obj.conclusion ??
-            obj.cierre ??
-            `Conclusión y Situación de Aprendizaje en el aula de Navarra para "${title}" (${defaultNormativaCode}, DUA DF 72/2021).`
+        const caja2 = cleanTopicContentArtifacts(
+          String(obj.caja2 ?? obj.body ?? obj.desarrollo ?? obj.content ?? obj.contenido ?? '').trim()
         );
-        status = contenido.length > 150 ? 'ready' : contenido.length > 0 ? 'drafting' : 'pending';
-        jsonContent = contenido || undefined;
+        const caja3 = cleanTopicContentArtifacts(
+          String(obj.caja3 ?? obj.conclusion ?? obj.cierre ?? '').trim()
+        );
+
+        intro = reorderIntroReusableFirst(caja1);
+        body = caja2;
+        conclusion = caja3;
+        status = (caja1 || caja2 || caja3) ? 'ready' : 'pending';
+        jsonContent = caja2 || undefined;
       }
 
       const rawMnemonics = Array.isArray(obj.mnemonics)

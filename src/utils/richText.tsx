@@ -19,20 +19,20 @@ import {
 } from 'lucide-react';
 import type { DictationMode } from './voiceEngine';
 
-const ALLOWED_FONT_SIZES = new Set(['12px', '14px', '16px', '19px']);
+const ALLOWED_FONT_SIZES = new Set(['16px', '18px', '21px', '24px']);
 
-export type FontSizeOption = '12px' | '14px' | '16px' | '19px';
+export type FontSizeOption = '16px' | '18px' | '21px' | '24px';
 
 const FONT_SIZE_OPTIONS: Array<{ value: FontSizeOption; label: string }> = [
-  { value: '12px', label: 'Pequeño (12px)' },
-  { value: '14px', label: 'Normal (14px)' },
-  { value: '16px', label: 'Grande (16px)' },
-  { value: '19px', label: 'Título (19px)' },
+  { value: '16px', label: 'Normal (16px)' },
+  { value: '18px', label: 'Mediano (18px)' },
+  { value: '21px', label: 'Grande (21px)' },
+  { value: '24px', label: 'Título (24px)' },
 ];
 
 function looksLikeHtml(value: string): boolean {
   if (typeof value !== 'string') return false;
-  return /<\/?(p|div|br|b|strong|i|em|u|h1|h2|h3|ul|ol|li|span)\b/i.test(value);
+  return /<\/?(p|div|br|b|strong|i|em|u|h1|h2|h3|h4|ul|ol|li|span|blockquote|table|thead|tbody|tr|th|td)\b/i.test(value);
 }
 
 export function stripHtmlToPlainText(value: string): string {
@@ -41,7 +41,7 @@ export function stripHtmlToPlainText(value: string): string {
 
   if (typeof DOMParser === 'undefined') {
     return value
-      .replace(/<\/(p|div|h1|h2|h3|li)>/gi, '\n')
+      .replace(/<\/(p|div|h1|h2|h3|h4|li|blockquote|tr)>/gi, '\n')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<[^>]+>/g, '')
       .trim();
@@ -71,10 +71,15 @@ export function stripHtmlToPlainText(value: string): string {
         tag === 'H1' ||
         tag === 'H2' ||
         tag === 'H3' ||
-        tag === 'LI';
+        tag === 'H4' ||
+        tag === 'LI' ||
+        tag === 'BLOCKQUOTE' ||
+        tag === 'TR';
 
       if (tag === 'LI') {
         lines.push('- ');
+      } else if (tag === 'TD' || tag === 'TH') {
+        if (el.previousElementSibling) lines.push(' | ');
       }
 
       el.childNodes.forEach(walk);
@@ -91,31 +96,178 @@ export function stripHtmlToPlainText(value: string): string {
       .trim();
   } catch {
     return value
-      .replace(/<\/(p|div|h1|h2|h3|li)>/gi, '\n')
+      .replace(/<\/(p|div|h1|h2|h3|h4|li|blockquote|tr)>/gi, '\n')
       .replace(/<br\s*\/?>/gi, '\n')
       .replace(/<[^>]+>/g, '')
       .trim();
   }
 }
 
+const BROKEN_ICON_CHARS_RE =
+  /[\uE000-\uF8FF\uFFFD\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF\u2190-\u21FF]|[\uD83C-\uDBFF][\uDC00-\uDFFF]/g;
+
+const LEADING_BULLET_RE =
+  /^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\-–—*]|\uE000-\uF8FF|\uFFFD)+\s*/;
+
+const STANDALONE_PAGE_NUMBER_RE = /^(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])$/i;
+
+function stripIconGlyphsFromText(text: string): string {
+  return text.replace(BROKEN_ICON_CHARS_RE, '').replace(/\u00A0/g, ' ');
+}
+
+function isEmptyOrPageNumNode(el: HTMLElement): boolean {
+  const plain = stripIconGlyphsFromText(el.textContent ?? '').trim();
+  if (!plain) {
+    // Allow if it contains non-text meaningful content? Only BR/empty spans exist in editor
+    return true;
+  }
+  return STANDALONE_PAGE_NUMBER_RE.test(plain);
+}
+
+function shouldContinuePlainLine(prevRaw: string, nextRaw: string): boolean {
+  const prev = prevRaw.replace(/\s+/g, ' ').trim();
+  const next = nextRaw.replace(/\s+/g, ' ').trim();
+  if (!prev || !next) return false;
+  if (/^\d{1,2}(?:\.\d{1,2})*\.\s+[A-ZÁÉÍÓÚÑ]/.test(next)) return false;
+  if (/^«/.test(next)) return false;
+
+  const isAllCaps = (s: string) =>
+    s.length >= 4 && s.length <= 85 && s === s.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(s);
+  if (isAllCaps(prev)) return false;
+  if (isAllCaps(next) && !/^[IVXLCDM]+\.?$/.test(next) && !/^(?:UNED|UNESCO|ONU|IPCC|LOMLOE|ODS|INE|IGN)\b/.test(next)) {
+    return false;
+  }
+
+  const openParens = (prev.match(/\(/g) ?? []).length;
+  const closeParens = (prev.match(/\)/g) ?? []).length;
+  if (openParens > closeParens) return true;
+
+  if (/^[a-záéíóúüñ,.;:)\]]/.test(next)) return true;
+  if (!/[.!?:»"…]$/.test(prev)) return true;
+  return false;
+}
+
 function buildElementFromPlainText(doc: Document, text: string): DocumentFragment {
   const fragment = doc.createDocumentFragment();
-  const paragraphs = text.split('\n');
-  paragraphs.forEach((line) => {
-    const p = doc.createElement('p');
-    if (line.trim() === '') {
-      p.appendChild(doc.createElement('br'));
-    } else {
-      p.textContent = line;
+  const rawLines = text.replace(/\r\n/g, '\n').split('\n');
+
+  let currentUl: HTMLUListElement | null = null;
+  let currentOl: HTMLOListElement | null = null;
+  let lastLi: HTMLLIElement | null = null;
+  let paragraphBuf = '';
+
+  const flushParagraph = () => {
+    if (paragraphBuf.trim()) {
+      const p = doc.createElement('p');
+      p.textContent = paragraphBuf.trim();
+      fragment.appendChild(p);
     }
-    fragment.appendChild(p);
-  });
+    paragraphBuf = '';
+  };
+
+  const flushLists = () => {
+    currentUl = null;
+    currentOl = null;
+    lastLi = null;
+  };
+
+  for (const rawLine of rawLines) {
+    const lineNoIcons = rawLine.trim();
+    if (!lineNoIcons) {
+      flushParagraph();
+      flushLists();
+      continue;
+    }
+
+    const plainCheck = stripIconGlyphsFromText(lineNoIcons).trim();
+    if (!plainCheck || STANDALONE_PAGE_NUMBER_RE.test(plainCheck)) {
+      continue;
+    }
+
+    // Check bullet line (including broken PDF bullet icons like □, ■, ▪, \uF0B7, •, -, *)
+    const bulletMatch = lineNoIcons.match(
+      /^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[-–—*](?=\s))\s*(.+)$/
+    );
+    if (bulletMatch) {
+      flushParagraph();
+      currentOl = null;
+      const itemText = stripIconGlyphsFromText(bulletMatch[1]).replace(/\s{2,}/g, ' ').trim();
+      if (!itemText) continue;
+      if (!currentUl) {
+        currentUl = doc.createElement('ul');
+        currentUl.className = 'list-disc pl-6 my-1.5 space-y-1';
+        fragment.appendChild(currentUl);
+      }
+      const li = doc.createElement('li');
+      li.textContent = itemText;
+      currentUl.appendChild(li);
+      lastLi = li;
+      continue;
+    }
+
+    // Check numbered list item like "1)" or "a)"
+    const numberedListMatch = plainCheck.match(/^(?:(\d{1,2}|[a-z])\))\s+(.+)$/i);
+    if (numberedListMatch) {
+      flushParagraph();
+      currentUl = null;
+      const itemText = numberedListMatch[2].replace(/\s{2,}/g, ' ').trim();
+      if (!itemText) continue;
+      if (!currentOl) {
+        currentOl = doc.createElement('ol');
+        currentOl.className = 'list-decimal pl-6 my-1.5 space-y-1';
+        fragment.appendChild(currentOl);
+      }
+      const li = doc.createElement('li');
+      li.textContent = itemText;
+      currentOl.appendChild(li);
+      lastLi = li;
+      continue;
+    }
+
+    // If we are inside an active list and the next line continues the item, merge it
+    if (lastLi && shouldContinuePlainLine(lastLi.textContent ?? '', plainCheck)) {
+      lastLi.textContent = `${(lastLi.textContent ?? '').trim()} ${plainCheck}`;
+      continue;
+    }
+
+    flushLists();
+
+    const isHeading =
+      /^(?:\d+(?:\.\d+)*\.?\s+[A-ZÁÉÍÓÚÑ]|[A-ZÁÉÍÓÚÑ0-9\s.,:()/-]{4,80})$/.test(plainCheck) &&
+      plainCheck === plainCheck.toUpperCase() &&
+      /[A-ZÁÉÍÓÚÑ]/.test(plainCheck);
+
+    if (isHeading) {
+      flushParagraph();
+      const h3 = doc.createElement('h3');
+      h3.className = 'font-sans font-bold text-[15px] text-[#1E3A8A] mt-2.5 mb-1';
+      h3.textContent = plainCheck;
+      fragment.appendChild(h3);
+      continue;
+    }
+
+    if (!paragraphBuf) {
+      paragraphBuf = plainCheck;
+    } else if (shouldContinuePlainLine(paragraphBuf, plainCheck)) {
+      paragraphBuf += ` ${plainCheck}`;
+    } else {
+      flushParagraph();
+      paragraphBuf = plainCheck;
+    }
+  }
+
+  flushParagraph();
   return fragment;
 }
 
-function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
+function sanitizeNode(sourceNode: Node, targetDoc: Document, insideLi = false): Node | null {
   if (sourceNode.nodeType === Node.TEXT_NODE) {
-    return targetDoc.createTextNode(sourceNode.textContent ?? '');
+    let txt = stripIconGlyphsFromText(sourceNode.textContent ?? '');
+    if (insideLi) {
+      txt = txt.replace(LEADING_BULLET_RE, '');
+    }
+    if (!txt) return null;
+    return targetDoc.createTextNode(txt);
   }
   if (sourceNode.nodeType !== Node.ELEMENT_NODE) {
     return null;
@@ -124,11 +276,22 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   const sourceEl = sourceNode as HTMLElement;
   const tag = sourceEl.tagName.toUpperCase();
 
+  if (tag === 'P' || tag === 'DIV' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'BLOCKQUOTE') {
+    if (isEmptyOrPageNumNode(sourceEl)) {
+      return null;
+    }
+  }
+
   let targetTag: string | null = null;
   if (tag === 'B' || tag === 'STRONG') targetTag = 'strong';
   else if (tag === 'I' || tag === 'EM') targetTag = 'em';
   else if (tag === 'U') targetTag = 'u';
   else if (tag === 'H1' || tag === 'H2' || tag === 'H3') targetTag = 'h3';
+  else if (tag === 'H4') targetTag = 'h4';
+  else if (tag === 'BLOCKQUOTE') targetTag = 'blockquote';
+  else if (tag === 'TABLE' || tag === 'THEAD' || tag === 'TBODY' || tag === 'TR' || tag === 'TH' || tag === 'TD') {
+    targetTag = tag.toLowerCase();
+  }
   else if (tag === 'P' || tag === 'DIV') targetTag = 'p';
   else if (tag === 'BR') targetTag = 'br';
   else if (tag === 'UL' || tag === 'OL') targetTag = tag.toLowerCase();
@@ -138,7 +301,7 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   if (!targetTag) {
     const frag = targetDoc.createDocumentFragment();
     sourceEl.childNodes.forEach((child) => {
-      const cleanChild = sanitizeNode(child, targetDoc);
+      const cleanChild = sanitizeNode(child, targetDoc, insideLi);
       if (cleanChild) frag.appendChild(cleanChild);
     });
     return frag;
@@ -147,11 +310,21 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   const cleanEl = targetDoc.createElement(targetTag);
 
   if (targetTag === 'h3') {
-    cleanEl.className = 'font-sans font-bold text-[15px] text-[#1E3A8A] mt-2 mb-1';
+    cleanEl.className = 'font-sans font-bold text-[15px] text-[#1E3A8A] mt-3 mb-1';
+  } else if (targetTag === 'h4') {
+    cleanEl.className = 'font-sans font-semibold text-[14px] text-[#334155] mt-2 mb-0.5';
+  } else if (targetTag === 'blockquote') {
+    cleanEl.className = 'border-l-3 border-slateBlue/40 bg-slateBlueLight/35 pl-3.5 pr-3 py-2 rounded-r-md my-2';
   } else if (targetTag === 'ul') {
-    cleanEl.className = 'list-disc pl-5 my-1 space-y-0.5';
+    cleanEl.className = 'list-disc pl-6 my-1.5 space-y-1';
   } else if (targetTag === 'ol') {
-    cleanEl.className = 'list-decimal pl-5 my-1 space-y-0.5';
+    cleanEl.className = 'list-decimal pl-6 my-1.5 space-y-1';
+  } else if (targetTag === 'table') {
+    cleanEl.className = 'w-full border-collapse my-2.5 text-[13px] font-sans';
+  } else if (targetTag === 'th') {
+    cleanEl.className = 'border border-slate-300 bg-slateBlueLight/70 text-slateBlue font-bold px-2.5 py-1.5 text-left';
+  } else if (targetTag === 'td') {
+    cleanEl.className = 'border border-slate-300 px-2.5 py-1.5 text-left align-top';
   } else if (targetTag === 'span') {
     const rawSize = sourceEl.style?.fontSize;
     if (ALLOWED_FONT_SIZES.has(rawSize)) {
@@ -160,10 +333,23 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document): Node | null {
   }
 
   if (targetTag !== 'br') {
+    let firstChild = true;
     sourceEl.childNodes.forEach((child) => {
-      const cleanChild = sanitizeNode(child, targetDoc);
-      if (cleanChild) cleanEl.appendChild(cleanChild);
+      const cleanChild = sanitizeNode(child, targetDoc, targetTag === 'li' && firstChild);
+      if (cleanChild) {
+        cleanEl.appendChild(cleanChild);
+        if (cleanChild.textContent?.trim()) {
+          firstChild = false;
+        }
+      }
     });
+  }
+
+  if (
+    (targetTag === 'p' || targetTag === 'li' || targetTag === 'h3' || targetTag === 'h4' || targetTag === 'blockquote' || targetTag === 'table') &&
+    !cleanEl.textContent?.trim()
+  ) {
+    return null;
   }
 
   return cleanEl;
@@ -221,59 +407,135 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
 }) => {
   if (typeof value !== 'string' || !value) return null;
 
-  if (!looksLikeHtml(value) || typeof DOMParser === 'undefined') {
-    return <div className={`whitespace-pre-line ${className}`}>{value}</div>;
+  if (typeof DOMParser === 'undefined') {
+    return <div className={className}>{stripIconGlyphsFromText(stripHtmlToPlainText(value))}</div>;
   }
 
   let parsedBody: HTMLElement | null = null;
   try {
-    parsedBody = new DOMParser().parseFromString(value, 'text/html').body;
+    if (!looksLikeHtml(value)) {
+      const tempDoc = new DOMParser().parseFromString('<div></div>', 'text/html');
+      const frag = buildElementFromPlainText(tempDoc, value);
+      tempDoc.body.firstElementChild?.appendChild(frag);
+      parsedBody = tempDoc.body.firstElementChild as HTMLElement;
+    } else {
+      parsedBody = new DOMParser().parseFromString(value, 'text/html').body;
+    }
   } catch {
-    return <div className={`whitespace-pre-line ${className}`}>{stripHtmlToPlainText(value)}</div>;
+    return <div className={className}>{stripIconGlyphsFromText(stripHtmlToPlainText(value))}</div>;
   }
 
-  const renderNode = (node: Node, key: string): React.ReactNode => {
+  if (!parsedBody) return null;
+
+  const renderNode = (node: Node, key: string, stripLeadingBullet = false): React.ReactNode => {
     if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent;
+      let text = stripIconGlyphsFromText(node.textContent ?? '');
+      if (stripLeadingBullet) {
+        text = text.replace(LEADING_BULLET_RE, '');
+      }
+      return text;
     }
     if (node.nodeType !== Node.ELEMENT_NODE) {
       return null;
     }
     const el = node as HTMLElement;
     const tag = el.tagName.toUpperCase();
+
+    if (
+      (tag === 'P' || tag === 'DIV' || tag === 'H1' || tag === 'H2' || tag === 'H3' || tag === 'H4' || tag === 'LI' || tag === 'BLOCKQUOTE') &&
+      isEmptyOrPageNumNode(el)
+    ) {
+      return null;
+    }
+
     const children = Array.from(el.childNodes).map((child, idx) =>
-      renderNode(child, `${key}-${idx}`)
+      renderNode(child, `${key}-${idx}`, tag === 'LI' && idx === 0)
     );
 
-    if (tag === 'BR') return <br key={key} />;
-    if (tag === 'B' || tag === 'STRONG') return <strong key={key}>{children}</strong>;
-    if (tag === 'I' || tag === 'EM') return <em key={key}>{children}</em>;
+    if (tag === 'BR') return ' ';
+    if (tag === 'B' || tag === 'STRONG') {
+      return (
+        <strong key={key} className="font-bold text-[#0F172A]">
+          {children}
+        </strong>
+      );
+    }
+    if (tag === 'I' || tag === 'EM') return <em key={key} className="italic">{children}</em>;
     if (tag === 'U') return <u key={key}>{children}</u>;
     if (tag === 'H1' || tag === 'H2' || tag === 'H3') {
       return (
+        <h3
+          key={key}
+          className="font-sans font-bold text-[15.5px] text-slateBlue mt-3 mb-1"
+        >
+          {children}
+        </h3>
+      );
+    }
+    if (tag === 'H4') {
+      return (
         <h4
           key={key}
-          className="font-sans font-bold text-[14px] text-slateBlue mt-2 mb-1"
+          className="font-sans font-semibold text-[14.5px] text-[#334155] mt-2 mb-0.5"
         >
           {children}
         </h4>
       );
     }
+    if (tag === 'BLOCKQUOTE') {
+      return (
+        <blockquote
+          key={key}
+          className="border-l-[3px] border-slateBlue/45 bg-slateBlueLight/35 pl-3.5 pr-3 py-2 rounded-r-md my-2 text-ink"
+        >
+          {children}
+        </blockquote>
+      );
+    }
+    if (tag === 'TABLE') {
+      return (
+        <div key={key} className="overflow-x-auto my-2.5">
+          <table className="w-full border-collapse text-[13px] font-sans">
+            {children}
+          </table>
+        </div>
+      );
+    }
+    if (tag === 'THEAD') return <thead key={key}>{children}</thead>;
+    if (tag === 'TBODY') return <tbody key={key}>{children}</tbody>;
+    if (tag === 'TR') return <tr key={key}>{children}</tr>;
+    if (tag === 'TH') {
+      return (
+        <th
+          key={key}
+          className="border border-slate-300 bg-slateBlueLight/70 text-slateBlue font-bold px-2.5 py-1.5 text-left"
+        >
+          {children}
+        </th>
+      );
+    }
+    if (tag === 'TD') {
+      return (
+        <td key={key} className="border border-slate-300 px-2.5 py-1.5 text-left align-top">
+          {children}
+        </td>
+      );
+    }
     if (tag === 'UL') {
       return (
-        <ul key={key} className="list-disc pl-5 my-1 space-y-0.5">
+        <ul key={key} className="list-disc pl-5 sm:pl-6 my-2 space-y-1.5">
           {children}
         </ul>
       );
     }
     if (tag === 'OL') {
       return (
-        <ol key={key} className="list-decimal pl-5 my-1 space-y-0.5">
+        <ol key={key} className="list-decimal pl-5 sm:pl-6 my-2 space-y-1.5">
           {children}
         </ol>
       );
     }
-    if (tag === 'LI') return <li key={key}>{children}</li>;
+    if (tag === 'LI') return <li key={key} className="leading-relaxed">{children}</li>;
     if (tag === 'SPAN' || tag === 'FONT') {
       const size = el.style && ALLOWED_FONT_SIZES.has(el.style.fontSize) ? el.style.fontSize : undefined;
       return (
@@ -283,7 +545,7 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
       );
     }
     return (
-      <p key={key} className="mb-1.5 last:mb-0">
+      <p key={key} className="mb-2 last:mb-0 leading-relaxed">
         {children}
       </p>
     );
@@ -292,7 +554,7 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
   return (
     <div className={className}>
       {Array.from(parsedBody.childNodes).map((node, idx) =>
-        renderNode(node, `rt-${idx}`)
+        renderNode(node, `srt-${idx}`)
       )}
     </div>
   );
@@ -335,7 +597,7 @@ export const RichTextEditor: React.FC<RichTextEditorProps> = ({
   minHeightClass = 'min-h-[120px]',
   scrollClass = '',
   accentColor = 'blue',
-  baseFontSize = '14px',
+  baseFontSize = '18px',
   onBaseFontSizeChange,
   voice,
 }) => {

@@ -95,7 +95,7 @@ export interface TopicItem {
   body: string;
   conclusion: string;
   jsonContent?: string;
-  editorFontSize?: '12px' | '14px' | '16px' | '19px';
+  editorFontSize?: '16px' | '18px' | '21px' | '24px';
   pdfStartPage?: number;
   pdfBookmark?: string;
   versions?: TopicVersion[];
@@ -110,7 +110,7 @@ export interface BlankSheetSession {
   topicId: string;
   titleText: string;
   recallText: string;
-  editorFontSize?: '12px' | '14px' | '16px' | '19px';
+  editorFontSize?: '16px' | '18px' | '21px' | '24px';
   remainingSeconds: number;
   initialSeconds: number;
   isRunning: boolean;

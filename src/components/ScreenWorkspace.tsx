@@ -58,6 +58,7 @@ import {
   formatExactTimestamp,
   parseVersionMeta,
 } from '../utils/versionHistory';
+import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from '../utils/topicHelpers';
 import {
   appendDictatedContentToEditorValue,
   type SpeechRate,
@@ -177,6 +178,25 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topic.id]);
 
+  // Aplicar actualización quirúrgica y maquetación directamente en el texto mostrado si procede
+  useEffect(() => {
+    const nextIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
+    const nextBody = cleanTopicContentArtifacts(topic.body);
+    const nextConclusion = cleanTopicContentArtifacts(topic.conclusion);
+    if (
+      nextIntro !== topic.intro ||
+      nextBody !== topic.body ||
+      nextConclusion !== topic.conclusion
+    ) {
+      onUpdateTopic(topic.id, {
+        intro: nextIntro,
+        body: nextBody,
+        conclusion: nextConclusion,
+      });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [topic.id]);
+
   useEffect(() => {
     if (!exportMenuOpen) return;
     const handleOutside = (event: MouseEvent) => {
@@ -214,7 +234,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     if (!jsonContent) return;
     if (isEmptyOrPlaceholderBody(topic.body)) {
       onUpdateTopic(topic.id, {
-        body: jsonContent,
+        body: cleanTopicContentArtifacts(jsonContent),
         status: topic.status === 'pending' ? 'drafting' : topic.status,
         lastModified: 'ahora',
       });
@@ -241,12 +261,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
   const handleLoadJsonContentIntoBox2 = () => {
     if (!jsonContent) return;
+    const cleanedJsonBody = cleanTopicContentArtifacts(jsonContent);
     const existingVersions = ensureTopicVersions(topic);
     const plainCurrentBody = stripHtmlToPlainText(topic.body).trim();
     const shouldSnapshot =
       plainCurrentBody.length > 0 &&
       !isEmptyOrPlaceholderBody(topic.body) &&
-      plainCurrentBody !== stripHtmlToPlainText(jsonContent).trim();
+      plainCurrentBody !== stripHtmlToPlainText(cleanedJsonBody).trim();
 
     const nextVersions = shouldSnapshot
       ? [
@@ -265,7 +286,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       : existingVersions;
 
     onUpdateTopic(topic.id, {
-      body: jsonContent,
+      body: cleanedJsonBody,
       status: topic.status === 'pending' ? 'drafting' : topic.status,
       versions: nextVersions,
       lastModified: 'ahora',
@@ -465,22 +486,27 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             }))
           : topic.mnemonics;
 
+      const orderedGeneratedIntro = reorderIntroReusableFirst(
+        cleanTopicContentArtifacts(generated.intro)
+      );
+      const cleanedGeneratedBody = cleanTopicContentArtifacts(generated.body);
+      const cleanedGeneratedConclusion = cleanTopicContentArtifacts(generated.conclusion);
       const aiVersion = buildTopicVersion({
         versions: nextVersions,
         originLabel: 'Desarrollo IA',
         createdAt: formatExactTimestamp(),
-        intro: generated.intro,
-        body: generated.body,
-        conclusion: generated.conclusion,
+        intro: orderedGeneratedIntro,
+        body: cleanedGeneratedBody,
+        conclusion: cleanedGeneratedConclusion,
         mnemonics: nextMnemonics,
         idPrefix: 'ver-ai-overwrite',
       });
       nextVersions.push(aiVersion);
 
       onUpdateTopic(topic.id, {
-        intro: generated.intro,
-        body: generated.body,
-        conclusion: generated.conclusion,
+        intro: orderedGeneratedIntro,
+        body: cleanedGeneratedBody,
+        conclusion: cleanedGeneratedConclusion,
         mnemonics: nextMnemonics,
         aulaApplication: generated.aulaApplication || topic.aulaApplication,
         tribunalTip: generated.tribunalTip || topic.tribunalTip,
@@ -600,31 +626,36 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             }))
           : topic.mnemonics;
 
+      const orderedCondensedIntro = reorderIntroReusableFirst(
+        cleanTopicContentArtifacts(condensed.intro)
+      );
+      const cleanedCondensedBody = cleanTopicContentArtifacts(condensed.body);
+      const cleanedCondensedConclusion = cleanTopicContentArtifacts(condensed.conclusion);
       const condensedVersion = buildTopicVersion({
         versions: nextVersions,
         originLabel: 'Resumen IA (≤750 p.)',
         createdAt: formatExactTimestamp(),
-        intro: condensed.intro,
-        body: condensed.body,
-        conclusion: condensed.conclusion,
+        intro: orderedCondensedIntro,
+        body: cleanedCondensedBody,
+        conclusion: cleanedCondensedConclusion,
         mnemonics: nextMnemonics,
         idPrefix: 'ver-ai-sum',
       });
       nextVersions.push(condensedVersion);
 
       const condensedWords =
-        countWords(condensed.intro) +
-        countWords(condensed.body) +
-        countWords(condensed.conclusion);
+        countWords(orderedCondensedIntro) +
+        countWords(cleanedCondensedBody) +
+        countWords(cleanedCondensedConclusion);
       const condensedChars =
-        stripHtmlToPlainText(condensed.intro).trim().length +
-        stripHtmlToPlainText(condensed.body).trim().length +
-        stripHtmlToPlainText(condensed.conclusion).trim().length;
+        stripHtmlToPlainText(orderedCondensedIntro).trim().length +
+        stripHtmlToPlainText(cleanedCondensedBody).trim().length +
+        stripHtmlToPlainText(cleanedCondensedConclusion).trim().length;
 
       onUpdateTopic(topic.id, {
-        intro: condensed.intro,
-        body: condensed.body,
-        conclusion: condensed.conclusion,
+        intro: orderedCondensedIntro,
+        body: cleanedCondensedBody,
+        conclusion: cleanedCondensedConclusion,
         mnemonics: nextMnemonics,
         versions: nextVersions,
         status: 'ready',
@@ -811,7 +842,9 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       // 1. Caja 1 (secuencial)
       setPdfStepLabel('Rellenando Caja 1/4 (Introducción)...');
       const resIntro = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'intro' });
-      const extractedIntro = resIntro.content ?? '';
+      const extractedIntro = reorderIntroReusableFirst(
+        cleanTopicContentArtifacts(resIntro.content ?? '')
+      );
       onUpdateTopic(topic.id, {
         intro: extractedIntro,
         jsonContent: undefined,
@@ -825,7 +858,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       // 2. Caja 2 (secuencial tras Caja 1)
       setPdfStepLabel('Rellenando Caja 2/4 (Desarrollo)...');
       const resBody = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'body' });
-      const extractedBody = resBody.content ?? '';
+      const extractedBody = cleanTopicContentArtifacts(resBody.content ?? '');
       onUpdateTopic(topic.id, {
         body: extractedBody,
         jsonContent: undefined,
@@ -835,7 +868,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       // 3. Caja 3 (secuencial tras Caja 2)
       setPdfStepLabel('Rellenando Caja 3/4 (Conclusión)...');
       const resConclusion = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'conclusion' });
-      const extractedConclusion = resConclusion.content ?? '';
+      const extractedConclusion = cleanTopicContentArtifacts(resConclusion.content ?? '');
       onUpdateTopic(topic.id, {
         conclusion: extractedConclusion,
         jsonContent: undefined,
@@ -1010,9 +1043,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     const currentBoxValue = topic[selectedAuditInsertBox] ?? '';
     const usesHtml = /<[a-z][\s\S]*>/i.test(currentBoxValue);
     const updatedBoxValue = currentBoxValue.trim()
-      ? usesHtml
-        ? `${currentBoxValue}<p>${paragraph}</p>`
-        : `${currentBoxValue.trim()}\n\n${paragraph}`
+      ? selectedAuditInsertBox === 'intro'
+        ? usesHtml
+          ? `<p>${paragraph}</p>${currentBoxValue}`
+          : `${paragraph}\n\n${currentBoxValue.trim()}`
+        : usesHtml
+          ? `${currentBoxValue}<p>${paragraph}</p>`
+          : `${currentBoxValue.trim()}\n\n${paragraph}`
       : usesHtml
         ? `<p>${paragraph}</p>`
         : paragraph;
@@ -1029,17 +1066,19 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     });
     onSaveNow();
     setVersionNotice(
-      `Propuesta normativa insertada en ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
+      selectedAuditInsertBox === 'intro'
+        ? `Propuesta normativa reutilizable insertada al principio de ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
+        : `Propuesta normativa insertada en ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
     );
   };
 
   const baseFontSize =
-    topic.editorFontSize === '12px' ||
-    topic.editorFontSize === '14px' ||
     topic.editorFontSize === '16px' ||
-    topic.editorFontSize === '19px'
+    topic.editorFontSize === '18px' ||
+    topic.editorFontSize === '21px' ||
+    topic.editorFontSize === '24px'
       ? topic.editorFontSize
-      : '14px';
+      : '18px';
 
   const boxMetaLabels: Record<'intro' | 'body' | 'conclusion', string> = {
     intro: 'Caja 1 · Introducción',
@@ -2151,7 +2190,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   speechSupported: speechDictation.isSupported,
                   ttsSupported: speechReader.isSupported,
                 }}
-                placeholder="Redacta aquí la introducción común de tu bloque..."
+                placeholder="Coloca al principio la parte reutilizable para otros temas (encuadre LOMLOE / DF 67/2022 del bloque) seguida de la introducción específica del tema..."
               />
             </div>
 

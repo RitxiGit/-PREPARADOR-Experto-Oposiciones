@@ -201,12 +201,43 @@ export async function extractTextFromPdfInBrowser(file: Blob): Promise<string> {
         lines.push(currentLine.trim());
       }
 
-      const cleanedLines = lines.filter((line) => {
-        if (/^(?:p[aá]g\.?\s*)?\d{1,4}$/i.test(line)) return false;
-        return true;
-      });
+      const PDF_ICON_CHARS_RE =
+        /[\uE000-\uF8FF\uFFFD\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF\u2190-\u21FF]|[\uD83C-\uDBFF][\uDC00-\uDFFF]/g;
 
-      const pageJoined = cleanedLines.join('\n').trim();
+      const normalizedLines: string[] = [];
+      for (const rawLine of lines) {
+        let line = rawLine.replace(/\u00A0/g, ' ').trim();
+        // Convert leading PDF icon/bullet symbol into clean "- " before stripping decorative glyphs
+        if (/^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[-–—*](?=\s))\s*/.test(line)) {
+          line = `- ${line.replace(/^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[-–—*](?=\s))+\s*/, '')}`;
+        }
+        line = line.replace(PDF_ICON_CHARS_RE, '').replace(/[ \t]{2,}/g, ' ').trim();
+        if (!line) continue;
+        if (/^(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])$/i.test(line)) {
+          continue;
+        }
+
+        const prev = normalizedLines[normalizedLines.length - 1];
+        const isBulletOrNumbered = /^(?:[-•*]|\d{1,2}(?:\.\d{1,2})*[.)]|[a-z]\))\s+/i.test(line);
+        const isUpperHeading =
+          line.length >= 4 &&
+          line.length <= 85 &&
+          line === line.toUpperCase() &&
+          /[A-ZÁÉÍÓÚÑ]/.test(line);
+
+        if (
+          prev &&
+          !isBulletOrNumbered &&
+          !isUpperHeading &&
+          (/^[a-záéíóúñ,;(]/.test(line) || !/[.!?:;]$/.test(prev))
+        ) {
+          normalizedLines[normalizedLines.length - 1] = `${prev} ${line}`;
+        } else {
+          normalizedLines.push(line);
+        }
+      }
+
+      const pageJoined = normalizedLines.join('\n').trim();
       if (pageJoined) {
         pageTexts.push(pageJoined);
       }

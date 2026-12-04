@@ -5,6 +5,7 @@ import type { SpecialtyId, TopicItem } from '../types';
 import { downloadTopicAsPdf } from '../utils/exporters';
 import { countWords } from '../utils/probability';
 import { SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
+import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from '../utils/topicHelpers';
 
 interface TopicPrintPreviewModalProps {
   topic: TopicItem;
@@ -20,15 +21,18 @@ export const TopicPrintPreviewModal: React.FC<TopicPrintPreviewModalProps> = ({
   const [downloaded, setDownloaded] = useState(false);
 
   const specialtyObj = SPECIALTIES.find((s) => s.id === specialty) ?? SPECIALTIES[0];
-  const effectiveBody = stripHtmlToPlainText(topic.body).trim()
+  const safeIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
+  const rawBody = stripHtmlToPlainText(topic.body).trim()
     ? topic.body
     : topic.jsonContent ?? '';
-  const hasIntro = stripHtmlToPlainText(topic.intro).trim().length > 0;
+  const effectiveBody = cleanTopicContentArtifacts(rawBody);
+  const safeConclusion = cleanTopicContentArtifacts(topic.conclusion);
+  const hasIntro = stripHtmlToPlainText(safeIntro).trim().length > 0;
   const hasBody = stripHtmlToPlainText(effectiveBody).trim().length > 0;
-  const hasConclusion = stripHtmlToPlainText(topic.conclusion).trim().length > 0;
+  const hasConclusion = stripHtmlToPlainText(safeConclusion).trim().length > 0;
 
   const totalWords =
-    countWords(topic.intro) + countWords(effectiveBody) + countWords(topic.conclusion);
+    countWords(safeIntro) + countWords(effectiveBody) + countWords(safeConclusion);
 
   const handleDownloadPdf = () => {
     downloadTopicAsPdf(topic, specialtyObj.label);
@@ -97,7 +101,7 @@ export const TopicPrintPreviewModal: React.FC<TopicPrintPreviewModalProps> = ({
                 1. Introducción
               </h5>
               {hasIntro ? (
-                <SafeRichTextView value={topic.intro} />
+                <SafeRichTextView value={safeIntro} />
               ) : (
                 <p className="text-xs italic text-inkMuted font-sans">
                   (Sin contenido en Caja 1)
@@ -123,7 +127,7 @@ export const TopicPrintPreviewModal: React.FC<TopicPrintPreviewModalProps> = ({
                 3. Conclusión
               </h5>
               {hasConclusion ? (
-                <SafeRichTextView value={topic.conclusion} />
+                <SafeRichTextView value={safeConclusion} />
               ) : (
                 <p className="text-xs italic text-inkMuted font-sans">
                   (Sin contenido en Caja 3)

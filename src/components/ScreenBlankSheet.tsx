@@ -644,7 +644,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 onSave={handleSaveDraft}
                 minHeightClass="min-h-[340px] sm:min-h-[440px]"
                 accentColor="blue"
-                baseFontSize={blankSheet.editorFontSize ?? '14px'}
+                baseFontSize={blankSheet.editorFontSize ?? '18px'}
                 onBaseFontSizeChange={(size) => onUpdateBlankSheet({ editorFontSize: size })}
                 voice={{
                   isListeningHere:

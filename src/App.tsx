@@ -40,6 +40,7 @@ import {
   ensureTopicVersions,
   formatExactTimestamp,
 } from './utils/versionHistory';
+import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from './utils/topicHelpers';
 
 const LOCAL_STORAGE_KEY = 'oponavarra_studio_state_v1';
 const LEGACY_PROFILE_STORAGE_KEY = 'oponavarra_studio_state_usuario-1';
@@ -88,7 +89,11 @@ function isAutoPlaceholderText(topic: TopicItem): boolean {
   if (!introPlain && !bodyPlain && !concPlain) return true;
 
   const looksLikeAutoIntro =
-    !introPlain || introPlain.startsWith('El estudio de "');
+    !introPlain ||
+    introPlain.startsWith('El estudio de "') ||
+    introPlain.startsWith('Conforme al Decreto Foral 67/2022 y la LOMLOE, el desarrollo del bloque') ||
+    introPlain.startsWith('Conforme al Decreto Foral 67/2022 de Navarra, el bloque') ||
+    introPlain.startsWith('Conforme a la normativa vigente en la Comunidad Foral de Navarra, el bloque');
   const looksLikeAutoBody =
     !bodyPlain ||
     bodyPlain.startsWith('Desarrollo científico y base de conocimiento de "') ||
@@ -352,10 +357,10 @@ function sanitizeTopicItem(
     : fb?.mnemonics ?? [];
 
   const editorFontSize =
-    raw.editorFontSize === '12px' ||
-    raw.editorFontSize === '14px' ||
     raw.editorFontSize === '16px' ||
-    raw.editorFontSize === '19px'
+    raw.editorFontSize === '18px' ||
+    raw.editorFontSize === '21px' ||
+    raw.editorFontSize === '24px'
       ? raw.editorFontSize
       : fb?.editorFontSize;
 
@@ -377,9 +382,48 @@ function sanitizeTopicItem(
       asSafeString(raw.normativaCode).trim() || fb?.normativaCode || 'DF 67/2022 · Currículo CFN',
     aulaApplication: asSafeString(raw.aulaApplication, fb?.aulaApplication ?? ''),
     tribunalTip: asSafeString(raw.tribunalTip, fb?.tribunalTip ?? ''),
-    intro: asSafeString(raw.intro, fb?.intro ?? ''),
-    body: asSafeString(raw.body, fb?.body ?? ''),
-    conclusion: asSafeString(raw.conclusion, fb?.conclusion ?? ''),
+    ...(() => {
+      const rawIntro = asSafeString(raw.intro, fb?.intro ?? '');
+      const cleanedIntro = cleanTopicContentArtifacts(rawIntro);
+      const orderedIntro = reorderIntroReusableFirst(cleanedIntro);
+      const rawBody = asSafeString(raw.body, fb?.body ?? '');
+      const safeBody = cleanTopicContentArtifacts(rawBody);
+      const rawConclusion = asSafeString(raw.conclusion, fb?.conclusion ?? '');
+      const safeConclusion = cleanTopicContentArtifacts(rawConclusion);
+      const existingVersions = Array.isArray(raw.versions)
+        ? ([...(raw.versions as NonNullable<TopicItem['versions']>)] as NonNullable<TopicItem['versions']>)
+        : fb?.versions
+          ? [...fb.versions]
+          : [];
+
+      const plainRawIntro = stripHtmlToPlainText(rawIntro).replace(/\s+/g, ' ').trim();
+      const plainOrderedIntro = stripHtmlToPlainText(orderedIntro).replace(/\s+/g, ' ').trim();
+      if (
+        plainOrderedIntro !== plainRawIntro &&
+        plainRawIntro.length > 0 &&
+        !existingVersions.some((v) => v.intro === rawIntro)
+      ) {
+        existingVersions.push(
+          buildTopicVersion({
+            versions: existingVersions,
+            originLabel: 'Borrador previo Caja 1',
+            createdAt: formatExactTimestamp(),
+            intro: rawIntro,
+            body: rawBody,
+            conclusion: rawConclusion,
+            mnemonics,
+            idPrefix: 'ver-intro-prev',
+          })
+        );
+      }
+
+      return {
+        intro: orderedIntro,
+        body: safeBody,
+        conclusion: safeConclusion,
+        versions: existingVersions,
+      };
+    })(),
     jsonContent: typeof raw.jsonContent === 'string' ? raw.jsonContent : fb?.jsonContent,
     mnemonics,
     sources,
@@ -395,7 +439,6 @@ function sanitizeTopicItem(
         ? raw.pdfStartPage
         : fb?.pdfStartPage,
     editorFontSize,
-    versions: Array.isArray(raw.versions) ? (raw.versions as TopicItem['versions']) : fb?.versions,
   };
 
   return {
@@ -626,10 +669,10 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
     )
   );
   const safeBlankFontSize =
-    parsedBlank.editorFontSize === '12px' ||
-    parsedBlank.editorFontSize === '14px' ||
     parsedBlank.editorFontSize === '16px' ||
-    parsedBlank.editorFontSize === '19px'
+    parsedBlank.editorFontSize === '18px' ||
+    parsedBlank.editorFontSize === '21px' ||
+    parsedBlank.editorFontSize === '24px'
       ? parsedBlank.editorFontSize
       : fallback.blankSheet.editorFontSize;
 
@@ -778,7 +821,7 @@ export default function App() {
             aulaApplication: `Situación de Aprendizaje en Navarra para "${ext.title}".`,
             tribunalTip:
               'Conecta los saberes básicos con el Decreto Foral 67/2022 y medidas DUA (DF 72/2021).',
-            intro: `El estudio de "${ext.title}" constituye un eje esencial del bloque ${ext.block} conforme a la normativa vigente en la Comunidad Foral de Navarra.`,
+            intro: `Conforme a la normativa vigente en la Comunidad Foral de Navarra, el bloque ${ext.block} articula los saberes esenciales de la programación didáctica. Dentro de este marco, el estudio de "${ext.title}" constituye un eje fundamental.`,
             body: `1. MARCO CONCEPTUAL Y EPÍGRAFES OFICIALES\nDesarrollo de "${ext.title}" según el índice del temario subido (${fileName}).\n\n2. PROYECCIÓN EN LA COMUNIDAD FORAL DE NAVARRA\nContextualización didáctica y práctica para el tribunal en Navarra.`,
             conclusion: `En el aula navarra (DF 67/2022 y OF 64/2022), este tema fundamenta una Situación de Aprendizaje inclusiva bajo el DF 72/2021.`,
             mnemonics: [],
@@ -1189,7 +1232,7 @@ export default function App() {
         aulaApplication: `Situación de Aprendizaje en Navarra para ${title}.`,
         tribunalTip:
           'Conecta los saberes básicos con el Decreto Foral 67/2022 y medidas DUA (DF 72/2021).',
-        intro: `El estudio de "${title}" resulta clave en la programación didáctica de Secundaria conforme al Decreto Foral 67/2022 de Navarra.`,
+        intro: `Conforme al Decreto Foral 67/2022 de Navarra, el bloque de ${block} resulta clave en la programación didáctica de Secundaria. Dentro de este marco, el estudio de "${title}" aporta los fundamentos científicos y curriculares del tema.`,
         body: `1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrolla aquí los epígrafes centrales del tema.\n\n2. PROYECCIÓN EN LA COMUNIDAD FORAL DE NAVARRA\nEjemplos y referencias contextualizadas en el territorio navarro.`,
         conclusion: `En el aula navarra (DF 67/2022 y OF 64/2022), este tema fundamenta una Situación de Aprendizaje inclusiva bajo el DF 72/2021.`,
         mnemonics: [],

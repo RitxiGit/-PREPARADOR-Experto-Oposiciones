@@ -407,25 +407,240 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
     }
   });
 
+  const EXPERT_BOLD_ITALIC_RULES = `REGLAS ESTRICTAS PARA NEGRITAS (<strong>, densidad máxima 10-15 % del texto) Y CURSIVAS (<em>):
+- Aplica <strong> EXCLUSIVAMENTE en estas 6 categorías:
+  a) Conceptos disciplinares y vocabulario técnico (ej. <strong>biocenosis</strong>, <strong>eutrofización</strong>, <strong>feudalismo</strong>, <strong>desamortización</strong>), marcándolos SOLO la primera vez que aparecen o se definen en cada epígrafe.
+  b) Autores, geógrafos, historiadores, científicos o artistas junto con su año o cronología (ej. <strong>Ernst Haeckel (1866)</strong>, <strong>Von Bertalanffy (1976)</strong>).
+  c) Legislación, tratados, cumbres y acuerdos (ej. <strong>Decreto Foral 67/2022</strong>, <strong>Protocolo de Kioto (1998)</strong>, <strong>Acuerdo de París (2015)</strong>).
+  d) Instituciones y organismos relevantes (ej. <strong>IPCC</strong>, <strong>UNESCO</strong>, <strong>UICN</strong>, <strong>ONU</strong>).
+  e) Hitos cronológicos, periodos históricos y fechas clave (ej. <strong>Revolución Industrial (siglos XVIII-XIX)</strong>, <strong>primavera de 1968</strong>).
+  f) Cabezas de lista en enumeraciones con viñetas (ej. <li><strong>Contaminación de la atmósfera:</strong> ...</li>).
+- PROHIBIDO poner en negrita oraciones completas, conectores, explicaciones largas o palabras comunes/genéricas (como "espacio geográfico").
+- Aplica <em> EXCLUSIVAMENTE para términos en otros idiomas (<em>smog</em>, <em>oikos</em>, <em>fit for 55</em>), nombres científicos y títulos de obras literarias, artísticas o informes (<em>Fundamentos de la Ecología</em>).`;
+
   function convertMarkdownToBasicHtml(text: string): string {
-    return text
-      .replace(/^#{1,4}\s+(.+)$/gm, '<h3>$1</h3>')
-      .replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>');
+    const lines = text.split(/\r?\n/);
+    const outLines: string[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i];
+
+      // Markdown table detection: header line with pipes + separator line with ---
+      if (
+        /^\s*\|.+\|\s*$/.test(line) &&
+        i + 1 < lines.length &&
+        /^\s*\|(?:\s*:?-{2,}:?\s*\|)+\s*$/.test(lines[i + 1])
+      ) {
+        const parseRow = (rawRow: string) =>
+          rawRow
+            .trim()
+            .replace(/^\|/, '')
+            .replace(/\|$/, '')
+            .split('|')
+            .map((cell) => cell.trim());
+
+        const headers = parseRow(line);
+        i += 2;
+        const bodyRows: string[][] = [];
+        while (i < lines.length && /^\s*\|.+\|\s*$/.test(lines[i])) {
+          bodyRows.push(parseRow(lines[i]));
+          i += 1;
+        }
+        const thead = `<thead><tr>${headers.map((h) => `<th>${h}</th>`).join('')}</tr></thead>`;
+        const tbody =
+          bodyRows.length > 0
+            ? `<tbody>${bodyRows
+                .map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join('')}</tr>`)
+                .join('')}</tbody>`
+            : '';
+        outLines.push(`<table>${thead}${tbody}</table>`);
+        continue;
+      }
+
+      // Markdown blockquote lines (> ...)
+      if (/^\s*>\s*/.test(line)) {
+        const quoteParts: string[] = [];
+        while (i < lines.length && /^\s*>\s*/.test(lines[i])) {
+          const content = lines[i].replace(/^\s*>\s*/, '').trim();
+          if (content) quoteParts.push(`<p>${content}</p>`);
+          i += 1;
+        }
+        if (quoteParts.length > 0) {
+          outLines.push(`<blockquote>${quoteParts.join('')}</blockquote>`);
+        }
+        continue;
+      }
+
+      outLines.push(line);
+      i += 1;
+    }
+
+    return outLines
+      .join('\n')
+      .replace(/^####\s+(.+)$/gm, '<h4>$1</h4>')
+      .replace(/^#{1,3}\s+(.+)$/gm, '<h3>$1</h3>')
+      .replace(/\*\*([\s\S]+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/(^|[^\w*])\*([^\s*][^*]*?[^\s*]|[^\s*])\*(?!\*)/g, '$1<em>$2</em>');
+  }
+
+  const SERVER_BROKEN_ICON_RE =
+    /[\uE000-\uF8FF\uFFFD\u25A0-\u25FF\u2600-\u27BF\u2B00-\u2BFF\u2190-\u21FF]|[\uD83C-\uDBFF][\uDC00-\uDFFF]/g;
+
+  function shouldContinueServerLine(prevRaw: string, nextRaw: string): boolean {
+    const prev = prevRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    const next = nextRaw.replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+    if (!prev || !next) return false;
+    if (/^\d{1,2}(?:\.\d{1,2})*\.\s+[A-ZÁÉÍÓÚÑ]/.test(next) || /^«/.test(next)) return false;
+
+    const isAllCaps = (s: string) =>
+      s.length >= 4 && s.length <= 85 && s === s.toUpperCase() && /[A-ZÁÉÍÓÚÑ]/.test(s);
+    if (isAllCaps(prev)) return false;
+    if (
+      isAllCaps(next) &&
+      !/^[IVXLCDM]+\.?$/.test(next) &&
+      !/^(?:UNED|UNESCO|ONU|IPCC|LOMLOE|ODS|INE|IGN)\b/.test(next)
+    ) {
+      return false;
+    }
+
+    const openParens = (prev.match(/\(/g) ?? []).length;
+    const closeParens = (prev.match(/\)/g) ?? []).length;
+    if (openParens > closeParens) return true;
+
+    if (/^[a-záéíóúüñ,.;:)\]]/.test(next)) return true;
+    if (!/[.!?:»"…]$/.test(prev)) return true;
+    return false;
+  }
+
+  function cleanHtmlBlocksAndArtifacts(html: string): string {
+    let out = html
+      .replace(/\r\n/g, '\n')
+      // Convert <p> or <li> leading bullet icon/PUA glyph to clean marker or strip inside <li>
+      .replace(/(<li[^>]*>\s*)(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[-–—*](?=\s))+\s*/gi, '$1')
+      .replace(/<(p|div)[^>]*>\s*(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[-–—*](?=\s))+\s*([\s\S]*?)<\/\1>/gi, '<ul><li>$2</li></ul>')
+      .replace(/<\/ul>\s*<ul>/gi, '')
+      // Remove standalone page numbers inside blocks or after <br>
+      .replace(/<br\s*\/?>\s*(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])\s*(?=<\/(p|div|li|h[1-6])>|<br)/gi, '')
+      .replace(/<(h[1-6]|p|div|li)[^>]*>\s*(?:&nbsp;|\s|<br\s*\/?>)*(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])?(?:&nbsp;|\s|<br\s*\/?>)*<\/\1>/gi, '')
+      // Split <br> before numbered outline items into distinct paragraphs before replacing mid-sentence <br>
+      .replace(/<br\s*\/?>\s*(?=\d{1,2}(?:\.\d{1,2})*\.\s+[A-ZÁÉÍÓÚÑ])/gi, '</p><p>')
+      // Replace remaining mid-sentence <br> inside blocks with space
+      .replace(/<br\s*\/?>/gi, ' ')
+      .replace(SERVER_BROKEN_ICON_RE, '')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+
+    // Rejoin <li> broken by PDF before uppercase/parenthesis closure and merge adjacent <ul>
+    out = out
+      .replace(/<li>([\s\S]*?)<\/li>\s*<\/ul>\s*<p>([\s\S]*?)<\/p>/gi, (full, liBody, pBody) =>
+        shouldContinueServerLine(liBody, pBody)
+          ? `<li>${String(liBody).trim()} ${String(pBody).trim()}</li></ul>`
+          : full
+      )
+      .replace(/<\/ul>\s*<ul>/gi, '');
+
+    out = out.replace(/<(h[1-6]|p|div|li|blockquote)[^>]*>\s*<\/\1>/gi, '');
+    if (!/(?:https?:\/\/|www\.)\S+/i.test(out.replace(/<[^>]+>/g, ' '))) {
+      out = out.replace(/(<h[34][^>]*>\s*Bibliograf[ií]a)\s*(?:y|\/|-|–)\s*webgraf[ií]a(\s*<\/h[34]>)/gi, '$1$2');
+    }
+    return out.trim();
+  }
+
+  function removeBoxArtifactTitles(raw: unknown): string {
+    let text = String(raw ?? '');
+    text = text.replace(/^===?\s*CAJA[\s\S]*?===?\s*$/gim, '');
+    text = text.replace(/<p>\s*===?\s*CAJA[\s\S]*?===?\s*<\/p>/gim, '');
+    text = text.replace(/<h3>\s*===?\s*CAJA[\s\S]*?===?\s*<\/h3>/gim, '');
+    text = text.replace(/\[\s*CAJA\s*\d[^\]]*\]/gim, '');
+
+    text = text.replace(/<(h[1-6]|p|div)[^>]*>\s*(?:INTRODUCCI[OÓ]N|CONCLUSI[OÓ]N|DESARROLLO|\d{1,4}[\.\-–—]?)\s*<\/\1>/gi, '');
+    text = text.replace(/^(?:INTRODUCCI[OÓ]N|CONCLUSI[OÓ]N|DESARROLLO|(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}[\.\-–—]?)\s*$/gim, '');
+
+    text = text
+      .replace(/\r\n/g, '\n')
+      .replace(/\n{3,}/g, '\n\n')
+      .replace(/[ \t]{2,}/g, ' ')
+      .trim();
+
+    return text;
+  }
+
+  function splitTextIntoBoxes(rawText: string): { intro: string; body: string; conclusion: string } {
+    const text = String(rawText ?? '').trim();
+    if (!text) return { intro: '', body: '', conclusion: '' };
+
+    const lines = text.split(/\r?\n/);
+    let currentBox: 'intro' | 'body' | 'conclusion' = 'intro';
+    const introLines: string[] = [];
+    const bodyLines: string[] = [];
+    const concLines: string[] = [];
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (/===?\s*CAJA\s*1/i.test(trimmed) || /^INTRODUCCIÓN/i.test(trimmed)) {
+        currentBox = 'intro';
+        continue;
+      }
+      if (/===?\s*CAJA\s*2/i.test(trimmed) || /^DESARROLLO/i.test(trimmed)) {
+        currentBox = 'body';
+        continue;
+      }
+      if (/===?\s*CAJA\s*3/i.test(trimmed) || /^CONCLUSIÓN/i.test(trimmed) || /^BIBLIOGRAFÍA/i.test(trimmed)) {
+        currentBox = 'conclusion';
+        continue;
+      }
+
+      if (currentBox === 'intro') introLines.push(line);
+      else if (currentBox === 'body') bodyLines.push(line);
+      else concLines.push(line);
+    }
+
+    let intro = introLines.join('\n').trim();
+    let body = bodyLines.join('\n').trim();
+    let conclusion = concLines.join('\n').trim();
+
+    if (!body && !conclusion && intro) {
+      const paragraphs = intro.split(/\n\s*\n/).filter(Boolean);
+      if (paragraphs.length >= 3) {
+        intro = paragraphs[0];
+        conclusion = paragraphs[paragraphs.length - 1];
+        body = paragraphs.slice(1, paragraphs.length - 1).join('\n\n');
+      } else {
+        body = intro;
+        intro = '';
+      }
+    }
+
+    return {
+      intro: removeBoxArtifactTitles(intro),
+      body: removeBoxArtifactTitles(body),
+      conclusion: removeBoxArtifactTitles(conclusion),
+    };
   }
 
   function normalizeFullRichHtml(raw: unknown): string {
-    let text = String(raw ?? '').trim();
+    let text = removeBoxArtifactTitles(raw);
     if (!text) return '';
 
     text = convertMarkdownToBasicHtml(text);
 
-    if (/<(p|h1|h2|h3|ul|ol|li|div)\b/i.test(text)) {
-      return text;
+    if (/<(p|h1|h2|h3|h4|blockquote|table|ul|ol|li|div)\b/i.test(text)) {
+      return cleanHtmlBlocksAndArtifacts(text);
     }
 
     const lines = text.split(/\r?\n/);
     const outParts: string[] = [];
     let bulletBuf: string[] = [];
+    let orderedBuf: string[] = [];
+    let paraBuf = '';
+
+    const flushPara = () => {
+      if (paraBuf.trim()) {
+        outParts.push(`<p>${paraBuf.trim()}</p>`);
+      }
+      paraBuf = '';
+    };
 
     const flushBullets = () => {
       if (bulletBuf.length > 0) {
@@ -434,36 +649,84 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
       }
     };
 
+    const flushOrdered = () => {
+      if (orderedBuf.length > 0) {
+        outParts.push(`<ol>${orderedBuf.map((b) => `<li>${b}</li>`).join('')}</ol>`);
+        orderedBuf = [];
+      }
+    };
+
     for (const rawLine of lines) {
-      const line = rawLine.trim();
-      if (!line) {
+      const trimmed = rawLine.trim();
+      if (!trimmed) {
+        flushPara();
         flushBullets();
+        flushOrdered();
         continue;
       }
-      const bulletMatch = line.match(/^(?:[*•\-–—]|\d+[.)])\s+(.+)$/);
+
+      const plain = trimmed.replace(SERVER_BROKEN_ICON_RE, '').trim();
+      if (!plain || /^(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])$/i.test(plain)) {
+        continue;
+      }
+
+      const bulletMatch = trimmed.match(/^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[*•\-–—](?=\s))\s*(.+)$/);
       if (bulletMatch) {
-        bulletBuf.push(bulletMatch[1].trim());
-      } else if (/^<h[1-6]\b/i.test(line)) {
+        flushPara();
+        flushOrdered();
+        const item = bulletMatch[1].replace(SERVER_BROKEN_ICON_RE, '').trim();
+        if (item) bulletBuf.push(item);
+        continue;
+      }
+
+      const orderedMatch = plain.match(/^(?:\d{1,2}|[a-z])\)\s+(.+)$/i);
+      if (orderedMatch) {
+        flushPara();
         flushBullets();
-        outParts.push(line);
+        orderedBuf.push(orderedMatch[1].trim());
+        continue;
+      }
+
+      if (bulletBuf.length > 0 && shouldContinueServerLine(bulletBuf[bulletBuf.length - 1], plain)) {
+        bulletBuf[bulletBuf.length - 1] = `${bulletBuf[bulletBuf.length - 1]} ${plain}`;
+        continue;
+      }
+
+      if (orderedBuf.length > 0 && shouldContinueServerLine(orderedBuf[orderedBuf.length - 1], plain)) {
+        orderedBuf[orderedBuf.length - 1] = `${orderedBuf[orderedBuf.length - 1]} ${plain}`;
+        continue;
+      }
+
+      flushBullets();
+      flushOrdered();
+
+      if (/^<(?:h[1-6]|blockquote|table)\b/i.test(plain)) {
+        flushPara();
+        outParts.push(plain);
+      } else if (!paraBuf) {
+        paraBuf = plain;
+      } else if (shouldContinueServerLine(paraBuf, plain)) {
+        paraBuf += ` ${plain}`;
       } else {
-        flushBullets();
-        outParts.push(`<p>${line}</p>`);
+        flushPara();
+        paraBuf = plain;
       }
     }
+    flushPara();
     flushBullets();
+    flushOrdered();
 
     return outParts.join('');
   }
 
   function normalizeBoxBulletsToHtml(raw: unknown): string {
-    let text = String(raw ?? '').trim();
+    let text = removeBoxArtifactTitles(raw);
     if (!text) return '';
 
     text = convertMarkdownToBasicHtml(text);
 
-    if (/<(ul|ol|li)\b/i.test(text)) {
-      return text;
+    if (/<(ul|ol|li|blockquote|table)\b/i.test(text)) {
+      return cleanHtmlBlocksAndArtifacts(text);
     }
 
     const lines = text
@@ -481,18 +744,25 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
       }
     };
 
-    for (const line of lines) {
-      const bulletMatch = line.match(/^(?:[*•\-–—]|\d+[.)])\s+(.+)$/);
+    for (const rawLine of lines) {
+      const plain = rawLine.replace(SERVER_BROKEN_ICON_RE, '').trim();
+      if (!plain || /^(?:(?:p[aá]g(?:ina)?\.?\s*)?\d{1,4}|[-–—]\s*\d{1,4}\s*[-–—])$/i.test(plain)) {
+        continue;
+      }
+      const bulletMatch = rawLine.match(/^(?:[•‣⁃∙▪▫■□◆◇●○❖➢➤➔►▸✓✔✗★☆\uE000-\uF8FF\uFFFD]|[*•\-–—](?=\s)|\d+[.)])\s*(.+)$/);
       if (bulletMatch) {
-        bulletBuf.push(bulletMatch[1].trim());
-      } else if (/^<h[1-6]\b/i.test(line)) {
+        const item = bulletMatch[1].replace(SERVER_BROKEN_ICON_RE, '').trim();
+        if (item) bulletBuf.push(item);
+      } else if (/^<(?:h[1-6]|blockquote|table)\b/i.test(plain)) {
         flushBullets();
-        outParts.push(line);
-      } else if (/^<p\b/i.test(line)) {
+        outParts.push(plain);
+      } else if (/^<p\b/i.test(plain)) {
         flushBullets();
-        outParts.push(line);
+        outParts.push(cleanHtmlBlocksAndArtifacts(plain));
+      } else if (bulletBuf.length > 0 && shouldContinueServerLine(bulletBuf[bulletBuf.length - 1], plain)) {
+        bulletBuf[bulletBuf.length - 1] = `${bulletBuf[bulletBuf.length - 1]} ${plain}`;
       } else {
-        bulletBuf.push(line);
+        bulletBuf.push(plain);
       }
     }
     flushBullets();
@@ -520,50 +790,53 @@ Calcula un porcentaje realista de retención de conceptos estructurales (0 a 100
           : 'Geografía, Historia, Historia del Arte, Mundo Actual y Sociedad';
 
       const instruction = isFullMode
-        ? `Actúa como especialista en estructuración documental de temarios oficiales para las oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
-Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y VUELCA SU CONTENIDO ÍNTEGRO Y COMPLETO en las cajas de estudio siguiendo estas REGLAS ESTRICTAS:
+        ? `Actúa como un editor experto en materiales didácticos y temarios de oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
+Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y VUELCA Y MAQUETA SU CONTENIDO ÍNTEGRO Y COMPLETO en las cajas de estudio siguiendo estas REGLAS ESTRICTAS:
 
-1. PROHIBIDO RESUMIR O RECORTAR CONTENIDO:
-- Debes conservar EL 100% DEL CONTENIDO ÍNTEGRO del documento: todos los epígrafes, subapartados, párrafos completos, definiciones, clasificaciones, autores, fechas, cifras, ejemplos, apartados didácticos y bibliografía tal como aparecen en el PDF.
-- NO sintetices, NO abrevies ni elimines explicaciones; el objetivo es tener el texto completo del PDF dentro del editor para que el opositor pueda trabajarlo o resumirlo después.
-- Limpia únicamente saltos de línea cortados, numeración de página suelta o encabezados/pies repetitivos de maquetación.
+1. FIDELIDAD ABSOLUTA AL CONTENIDO (PROHIBIDO RESUMIR O RECORTAR):
+- Respeta el texto original íntegramente: conserva todos los epígrafes, subapartados, párrafos, definiciones, ejemplos, datos numéricos, autores, fechas, referencias didácticas y bibliografía tal como aparecen en el PDF.
+- Corrige únicamente erratas tipográficas evidentes (espacios faltantes, palabras cortadas por salto de línea, tildes omitidas en títulos) y elimina numeración de página suelta o encabezados/pies repetitivos de maquetación.
 
-2. DISTRIBUCIÓN DEL CONTENIDO ÍNTEGRO EN LAS CAJAS:
-- intro (Caja 1 · Fundamentos, introducción y marco inicial): Vuelca íntegros los apartados iniciales del documento (introducción, definiciones base, antecedentes, evolución histórica o marco teórico tal como aparecen en el PDF).
-- body (Caja 2 · Desarrollo completo): Vuelca íntegros TODOS los epígrafes centrales, subapartados, tipologías, procesos, modelos y análisis del documento sin omitir ni resumir ningún párrafo.
-- conclusion (Caja 3 · Cierre, impacto, didáctica y bibliografía): Vuelca íntegros los apartados finales del documento (consecuencias, situación actual, problemáticas, políticas de gestión, conclusión, aplicación didáctica/TIC y bibliografía si constan en el PDF).
+2. DISTRIBUCIÓN EN LAS CAJAS:
+- intro (Caja 1 · Marco reutilizable inicial e introducción): Si el documento incluye un encuadre normativo o bloque reutilizable para otros temas, colócalo SIEMPRE AL PRINCIPIO de la introducción, seguido de los apartados iniciales del documento (introducción, definiciones base, esquema inicial, antecedentes o marco teórico).
+- body (Caja 2 · Desarrollo completo): Vuelca íntegros TODOS los epígrafes centrales, subepígrafes, tipologías, procesos, modelos y análisis del documento sin omitir ni resumir ningún dato.
+- conclusion (Caja 3 · Cierre, impacto, didáctica y bibliografía): Vuelca íntegros los apartados finales del documento (consecuencias, situación actual, aplicación didáctica/TIC, conclusión y bibliografía si constan).
 - mnemonics (Caja 4 · Esquema mnemotécnico de apoyo): 2 o 3 acrónimos o reglas breves construidas fielmente a partir de los epígrafes y datos del documento.
 
-3. FORMATO HTML LIMPIO:
-- Redacta intro, body y conclusion en HTML limpio compatible con editor enriquecido usando <h3> para epígrafes/subapartados, <p> para párrafos completos, <ul>/<li> para enumeraciones del documento y <strong> para títulos o términos destacados.
+3. JERARQUÍA, MAQUETACIÓN Y USO ESTRATÉGICO DE NEGRITAS Y CURSIVAS (HTML LIMPIO):
+- Utiliza <h3> para epígrafes principales y <h4> para subepígrafes (NO incluyas títulos genéricos como "INTRODUCCIÓN", "DESARROLLO" o "CONCLUSIÓN").
+- Rompe los bloques largos con enumeraciones internas transformándolas en listas claras con viñetas (<ul><li>...</li></ul>).
+- Usa citas en bloque (<blockquote>...</blockquote>) para destacar el esquema inicial del tema (con cada punto 1., 1.1., 2. en su propio <p>...</p>), definiciones fundamentales o citas textuales de autores.
+- Si algún epígrafe contiene una sucesión densa de hitos cronológicos o tratados/normas (conferencias, cumbres, acuerdos internacionales o leyes), incluye al final del epígrafe una breve tabla resumen (<table><thead><tr><th>Año</th><th>Hito / Norma</th><th>Aspecto clave</th></tr></thead><tbody>...</tbody></table>) sin eliminar el texto desarrollado.
+- Si aparece bibliografía, elimina "y Webgrafía" del título si no se incluyen enlaces web.
+${EXPERT_BOLD_ITALIC_RULES}
 - NO uses Markdown (** ni ## ni *), usa únicamente etiquetas HTML limpias.
 
-4. FIDELIDAD ABSOLUTA Y METADATOS:
-- Utiliza exclusivamente la información presente en el documento adjunto, sin inventar texto externo.
+4. METADATOS:
 - topicNumber: número del tema en 2 dígitos extraído del documento o nombre de archivo (si no aparece, usa "${fallbackNumber ?? '01'}").
 - topicTitle: título oficial limpio del tema según el documento.
 - block: asigna uno de estos bloques cuando encaje (${blocksStr}) o el bloque temático correspondiente.
 - normativaCode: referencia curricular/normativa citada en el documento (o en su defecto "${normativaStr.split(',')[0]?.trim() || 'DF 67/2022'}").
 - aulaApplication: aplicación didáctica o recurso de aula mencionado en el documento (si aparece en el texto).
 - tribunalTip: consejo práctico de 1 frase basado en los datos clave del documento.`
-        : `Actúa como especialista en didáctica y síntesis de contenidos para las oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
-Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y transforma todo su contenido en las cajas de estudio respetando estas REGLAS ESTRICTAS:
+        : `Actúa como un editor experto en materiales didácticos y síntesis para las oposiciones de "${specialty ?? 'Geografía e Historia (AGEH)'}".
+Analiza íntegramente el documento adjunto ("${fileName ?? 'Tema.pdf'}") y maqueta todo su contenido en las cajas de estudio respetando estas REGLAS ESTRICTAS:
 
 1. DISTRIBUCIÓN TEMÁTICA EN LAS 3 CAJAS PRINCIPALES + CAJA 4:
-- intro (Caja 1 · Fundamentos, origen y evolución): Conceptos iniciales, definiciones base, antecedentes, evolución histórica o marco teórico del tema presentes en el documento.
-- body (Caja 2 · Desarrollo central, tipologías y procesos): Núcleo principal del tema, clasificaciones, factores, dinámicas, estructuras, análisis regional o modelos explicativos presentes en el documento.
-- conclusion (Caja 3 · Impacto, aplicaciones, problemática o didáctica): Consecuencias, situación actual, interacción humana o socioeconómica, problemáticas vigentes, políticas de gestión o recursos didácticos/TIC/curriculares que figuren en el documento.
+- intro (Caja 1 · Parte reutilizable al principio + Fundamentos e introducción): Coloca SIEMPRE AL PRINCIPIO el encuadre curricular/normativo reutilizable para otros temas del bloque si figura en el documento, seguido de los conceptos iniciales, definiciones base, esquema inicial (en <blockquote>) y marco teórico del tema.
+- body (Caja 2 · Desarrollo central, tipologías y procesos): Núcleo principal del tema estructurado en epígrafes <h3> y subepígrafes <h4>, clasificaciones, factores, dinámicas y modelos presentes en el documento.
+- conclusion (Caja 3 · Impacto, aplicaciones, problemática o didáctica): Consecuencias, situación actual, problemáticas vigentes, políticas de gestión o recursos didácticos/TIC/curriculares que figuren en el documento.
 - mnemonics (Caja 4 · Reglas mnemotécnicas): 2 o 3 acrónimos o reglas mnemotécnicas breves construidas exclusivamente a partir de los datos, cifras o secuencias del documento.
 
-2. FORMATO DE VIÑETAS Y REDACCIÓN:
-- Redacta intro, body y conclusion exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas:
-  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación breve, directa y sintética.</li></ul>
-- Si conviene separar subtemas dentro de una caja, puedes usar subtítulos <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
-- NO devuelvas Markdown (** ni *), usa siempre etiquetas HTML (<ul>, <li>, <strong>, <h3>).
+2. JERARQUÍA VISUAL, VIÑETAS, TABLAS, NEGRITAS Y CURSIVAS (HTML LIMPIO):
+- Redacta intro, body y conclusion en HTML limpio usando <h3> para epígrafes, <h4> para subepígrafes, <ul><li>...</li></ul> para enumeraciones y listas, y <blockquote> para definiciones nucleares o esquemas iniciales.
+- Si un epígrafe acumula varios hitos cronológicos internacionales (cumbres, tratados, conferencias o normas), añade al final una breve tabla resumen (<table><thead><tr><th>Año</th><th>Hito / Norma</th><th>Aspecto clave</th></tr></thead><tbody>...</tbody></table>).
+${EXPERT_BOLD_ITALIC_RULES}
+- NO devuelvas Markdown (** ni ## ni *).
 
 3. FIDELIDAD ABSOLUTA AL PDF Y CONCRECIÓN DE OPOSICIÓN:
 - Utiliza únicamente los datos, autores, teorías, fechas, cifras y ejemplos que aparecen en el documento adjunto. NO inventes ni añadas información externa que no esté en el PDF.
-- Mantén un nivel de concreción alto, eliminando paja literaria y conservando todos los datos relevantes para un examen de oposición.
+- Conserva todos los datos relevantes para un examen de oposición.
 
 4. METADATOS DEL TEMA:
 - topicNumber: número del tema en 2 dígitos extraído del documento o nombre de archivo (si no aparece, usa "${fallbackNumber ?? '01'}").
@@ -773,26 +1046,33 @@ Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y genera exclusivamen
 
       let boxInstruction = '';
       if (box === 'intro') {
-        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI MODIFICAR NADA, correspondiente únicamente al apartado de INTRODUCCIÓN del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el inicio de la introducción hasta justo antes del epígrafe "1." (o si no existe numeración "1.", los apartados introductorios iniciales antes del núcleo central).
+        boxInstruction = `Actúa como editor experto en materiales didácticos y temarios de oposiciones de Secundaria (Geografía e Historia).
+Extrae y maqueta el texto íntegro, SIN RESUMIR NI ELIMINAR información, ejemplos, datos numéricos ni referencias, correspondiente al apartado de INTRODUCCIÓN del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el inicio de la introducción hasta justo antes del epígrafe "1." (o los apartados introductorios iniciales antes del núcleo central).
 REGLAS ESTRICTAS:
-- Copia el texto íntegramente, respetando el esquema inicial y todos sus párrafos completos.
-- Elimina únicamente cabeceras repetidas de página (nombres de academia, webs, título repetido en el encabezado) y pies de página (copyright, ISBN, números de página).
-- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para títulos, <p> para párrafos, <ul>/<li> para el esquema o listas, <strong> para destacados). No uses Markdown (** ni #).
+- Si el apartado incluye un bloque o párrafo de encuadre curricular/normativo reutilizable para otros temas (por ejemplo, referencias a Real Decreto, Decreto Foral, LOMLOE, currículo de ESO/Bachillerato o asignaturas a las que contribuye el tema), colócalo SIEMPRE AL PRINCIPIO de la Caja 1 en su propio párrafo <p>...</p>, y coloca justo después el resto de la introducción específica del tema.
+- Corrige únicamente erratas tipográficas evidentes y elimina cabeceras repetidas de página y pies de página (copyright, ISBN, números de página).
+- Usa HTML limpio: <h3>/<h4> para subtítulos (SIN poner "INTRODUCCIÓN"), <p> para párrafos, <ul>/<li> para enumeraciones y <blockquote> para destacar el esquema inicial (poniendo CADA punto 1., 1.1., 1.2., 2. en su propio <p>...</p> separado) o definiciones fundamentales.
+${EXPERT_BOLD_ITALIC_RULES}
+- No uses Markdown (** ni #).
 - Devuelve también topicNumber (2 dígitos, respaldo "${fallbackNumber ?? '01'}"), topicTitle limpio, block (ej. ${blocksStr}) y normativaCode si figura.`;
       } else if (box === 'body') {
-        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI OMITIR NADA, correspondiente únicamente a todo el DESARROLLO del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el epígrafe "1." hasta el final del último epígrafe numerado, justo antes del apartado "CONCLUSIÓN" (o apartado de cierre/bibliografía si no hubiera título Conclusión).
+        boxInstruction = `Actúa como editor experto en materiales didácticos y temarios de oposiciones de Secundaria (Geografía e Historia).
+Extrae y maqueta el texto íntegro, SIN RESUMIR NI OMITIR información, ejemplos, datos numéricos ni referencias, correspondiente al DESARROLLO del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el epígrafe "1." hasta el final del último epígrafe numerado, justo antes del apartado "CONCLUSIÓN" (o cierre/bibliografía).
 REGLAS ESTRICTAS:
-- Copia absolutamente todo el contenido íntegro: títulos de epígrafes, subepígrafes, viñetas y párrafos completos tal como aparecen en el PDF.
-- Si un párrafo queda cortado por un salto de página, únelo para mantener su continuidad natural.
-- Elimina únicamente cabeceras repetidas de página (nombres de academia, webs, título repetido arriba) y pies de página (copyright, ISBN, números de página).
-- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para epígrafes y subepígrafes, <p> para párrafos, <ul>/<li> para listas, <strong> para destacados). No uses Markdown (** ni #).`;
+- Corrige únicamente erratas tipográficas evidentes y une párrafos o viñetas cortadas por salto de página; elimina solo cabeceras repetidas y pies/números de página.
+- Usa HTML limpio: <h3> para epígrafes principales y <h4> para subepígrafes (SIN títulos genéricos como "DESARROLLO").
+- Rompe bloques largos con enumeraciones internas en listas claras (<ul><li>...</li></ul>) y usa <blockquote> para definiciones fundamentales o citas textuales de autores.
+- Si algún epígrafe contiene una sucesión densa de hitos cronológicos o tratados/normas (conferencias, cumbres, acuerdos internacionales o leyes), incluye al final de ese epígrafe una breve tabla resumen (<table><thead><tr><th>Año</th><th>Hito / Norma</th><th>Aspecto clave</th></tr></thead><tbody>...</tbody></table>) sin eliminar el texto desarrollado.
+${EXPERT_BOLD_ITALIC_RULES}
+- No uses Markdown (** ni #).`;
       } else {
-        boxInstruction = `Extrae y devuelve el texto literal, palabra por palabra y SIN RESUMIR NI MODIFICAR NADA, correspondiente únicamente al apartado de CONCLUSIÓN y BIBLIOGRAFÍA / WEBGRAFÍA (si aparece a continuación) del documento adjunto ("${fileName ?? 'Tema.pdf'}").
+        boxInstruction = `Actúa como editor experto en materiales didácticos y temarios de oposiciones de Secundaria (Geografía e Historia).
+Extrae y maqueta el texto íntegro, SIN RESUMIR NI MODIFICAR información ni referencias, correspondiente al apartado de CONCLUSIÓN y BIBLIOGRAFÍA (si aparece) del documento adjunto ("${fileName ?? 'Tema.pdf'}").
 REGLAS ESTRICTAS:
-- Copia el texto íntegramente tal como figura al final del tema, deteniéndote antes de los mapas conceptuales o esquemas visuales finales si los hubiera.
-- Si un párrafo queda cortado por un salto de página, únelo para mantener su continuidad natural.
-- Elimina únicamente cabeceras repetidas de página y pies de página (copyright, ISBN, números de página).
-- Formatea el resultado en HTML limpio compatible con editor enriquecido (<h3> para CONCLUSIÓN y BIBLIOGRAFÍA Y WEBGRAFÍA, <p> para párrafos, <ul>/<li> para entradas bibliográficas o viñetas). No uses Markdown (** ni #).`;
+- Corrige únicamente erratas tipográficas evidentes, une párrafos o entradas bibliográficas cortadas por salto de página y elimina cabeceras repetidas y pies/números de página.
+- Usa HTML limpio: <h3> para subtítulos y Bibliografía (SIN poner "CONCLUSIÓN", y elimina "y Webgrafía" del título si no incluye enlaces web), <h4> para subepígrafes, <p> para párrafos, <ul>/<li> para entradas bibliográficas o enumeraciones y <blockquote> para definiciones o citas textuales si las hubiera.
+${EXPERT_BOLD_ITALIC_RULES}
+- No uses Markdown (** ni #).`;
       }
 
       parts.push({ text: boxInstruction });
@@ -925,10 +1205,12 @@ NORMATIVA FORAL DE NAVARRA ACTIVA (debes integrarla con precisión en el encuadr
 ${normativaLines}
 
 INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
-- Usa HTML limpio y válido compatible con editor enriquecido (<p>, <h3>, <strong>, <ul>, <li>) en caja1, caja2 y caja3. No uses Markdown (** ni ##), usa solo HTML limpio.
-1. caja1 (Caja 1 - Introducción, ~110 palabras): Justificación epistemológica, historiográfica o geográfica del tema y encuadre curricular en la LOMLOE y el Decreto Foral 67/2022 de Navarra, redactada con enfoque reutilizable para el bloque "${block ?? 'Geografía e Historia'}".
-2. caja2 (Caja 2 - Desarrollo y Núcleo Científico, ~490 palabras): Exposición científica rigurosa estructurada en epígrafes numerados claros (<h3>1. ...</h3>, <p>...</p>, <ul><li>...</li></ul>) sintetizando con fidelidad y profundidad las fuentes adjuntas (contenido JSON y/o PDFs subidos) y añadiendo rigor académico de nivel oposición.
-3. caja3 (Caja 3 - Conclusión y Trasposición Didáctica en Navarra, ~130 palabras): Síntesis de cierre y aplicación práctica al aula navarra mediante una Situación de Aprendizaje competencial (DF 67/2022), criterios de evaluación formativa (OF 64/2022) y medidas de inclusión y Diseño Universal para el Aprendizaje (DF 72/2021).
+- Usa HTML limpio y válido compatible con editor enriquecido (<p>, <h3>, <h4>, <blockquote>, <table>, <strong>, <em>, <ul>, <li>) en caja1, caja2 y caja3.
+${EXPERT_BOLD_ITALIC_RULES}
+- No uses Markdown (** ni ##), usa solo HTML limpio.
+1. caja1 (Caja 1 - Introducción, ~110 palabras): Coloca SIEMPRE AL PRINCIPIO el párrafo reutilizable común para otros temas del bloque "${block ?? 'Geografía e Historia'}" (encuadre curricular en la LOMLOE —Ley Orgánica 3/2020—, RD 217/2022, RD 243/2022, Decreto Foral 67/2022 de ESO y Decreto Foral 68/2022 de Bachillerato en Navarra, saberes básicos, competencias específicas y Objetivos de Desarrollo Sostenible —ODS—), y a continuación la introducción específica y esquema inicial breve (destacado en <blockquote> si procede).
+2. caja2 (Caja 2 - Desarrollo y Núcleo Científico, ~490 palabras): Exposición científica rigurosa estructurada en epígrafes y subepígrafes claros (<h3>1. ...</h3>, <h4>1.1. ...</h4>, <p>...</p>, <ul><li>...</li></ul>, <blockquote> para definiciones clave o citas) sintetizando con fidelidad las fuentes adjuntas y añadiendo una breve <table> resumen cronológico (Año | Hito / Norma | Aspecto clave) al final de un epígrafe solo si concentra múltiples cumbres, tratados o normas.
+3. caja3 (Caja 3 - Conclusión y Trasposición Didáctica en Navarra, ~130 palabras): Síntesis de cierre y aplicación práctica al aula navarra mediante una Situación de Aprendizaje competencial (DF 67/2022 y DF 68/2022), saberes básicos, competencias específicas, ODS, criterios de evaluación formativa (OF 64/2022) y medidas de inclusión y DUA (DF 72/2021).
 4. caja4 (Caja 4 - Reglas Mnemotécnicas): 2 o 3 reglas mnemotécnicas, acrónimos o esquemas mentales de emergencia muy útiles para recordar la estructura del tema durante el examen.
 5. aulaApplication y tribunalTip: Una propuesta breve de Situación de Aprendizaje en Navarra y un consejo breve de 1 frase para destacar ante el tribunal.`;
 
@@ -1083,10 +1365,10 @@ REGLAS ESTRICTAS DE DISTRIBUCIÓN Y EXTENSIÓN:
 - caja4 (Caja 4 · Mnemotecnias): 2 o 3 acrónimos o reglas mnemotécnicas ultra sintéticas construidas a partir de los datos clave del tema.
 - resumenFicha: síntesis ejecutiva en 3 líneas indicando puntos esenciales retenidos y ajuste a 2 caras de folio.
 
-2. FORMATO HTML LIMPIO CON VIÑETAS Y NEGRITAS:
-- Redacta caja1, caja2 y caja3 exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas:
-  <ul><li><strong>Término, autor, fecha o concepto clave:</strong> explicación directa, densa y sintética.</li></ul>
-- Puedes usar subtítulos breves <h3>...</h3> seguidos de su <ul><li><strong>...</strong> ...</li></ul>.
+2. FORMATO HTML LIMPIO CON JERARQUÍA, VIÑETAS, NEGRITAS Y CURSIVAS:
+- Redacta caja1, caja2 y caja3 exclusivamente en HTML limpio compatible con editor enriquecido usando listas con viñetas (<ul><li>...</li></ul>), <h3> para epígrafes principales y <h4> para subepígrafes, y <blockquote> para definiciones nucleares o esquemas iniciales.
+${EXPERT_BOLD_ITALIC_RULES}
+- Si algún epígrafe concentra una sucesión densa de hitos cronológicos (cumbres, tratados, acuerdos o normas), incluye al final una breve tabla resumen (<table><thead><tr><th>Año</th><th>Hito / Norma</th><th>Aspecto clave</th></tr></thead><tbody>...</tbody></table>) dentro del límite de extensión.
 - NO uses Markdown (** ni ## ni *).
 
 3. RIGOR TÉCNICO Y FIDELIDAD:
@@ -1156,7 +1438,7 @@ REGLAS ESTRICTAS DE DISTRIBUCIÓN Y EXTENSIÓN:
       if (totalWords > 750 || totalChars > 4500) {
         const trimPrompt = `El borrador sintetizado actual tiene ${totalWords} palabras y ${totalChars} caracteres visibles entre caja1, caja2 y caja3, lo que EXCEDE el límite estricto de la oposición (MÁXIMO 750 palabras y MÁXIMO 4.500 caracteres visibles para las 2 caras de folio).
 
-Reajusta y condensa ligeramente caja1 (~110 pal.), caja2 (~450 pal.) y caja3 (~120 pal.) para que la suma visible total quede ESTRICTAMENTE POR DEBAJO de 740 palabras y 4.450 caracteres, conservando el rigor técnico, los epígrafes principales y las citas normativas vigentes (LOMLOE, DF 67/2022, OF 64/2022, DF 72/2021). Mantén el formato HTML limpio (<ul>, <li>, <strong>, <h3>).
+Reajusta y condensa ligeramente caja1 (~110 pal., manteniendo la parte reutilizable para otros temas al principio seguida de la introducción), caja2 (~450 pal.) y caja3 (~120 pal.) para que la suma visible total quede ESTRICTAMENTE POR DEBAJO de 740 palabras y 4.450 caracteres, conservando el rigor técnico, los epígrafes principales y las citas normativas vigentes (LOMLOE, DF 67/2022, OF 64/2022, DF 72/2021). Mantén el formato HTML limpio (<ul>, <li>, <strong>, <h3>).
 
 [CAJA 1]
 ${c1}
