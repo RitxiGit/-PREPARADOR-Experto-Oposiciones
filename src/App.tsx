@@ -24,7 +24,7 @@ import type {
 } from './types';
 import { exportStateAsJson, importStateFromJsonFile } from './utils/localBackup';
 import { deletePdfBlob, getPdfBlob, savePdfBlob } from './utils/pdfStorage';
-import { computeSweetSpot } from './utils/probability';
+import { computeSweetSpot, countWords } from './utils/probability';
 import { stripHtmlToPlainText } from './utils/richText';
 import {
   buildRecommendedSynergySelection,
@@ -383,18 +383,44 @@ function sanitizeTopicItem(
     aulaApplication: asSafeString(raw.aulaApplication, fb?.aulaApplication ?? ''),
     tribunalTip: asSafeString(raw.tribunalTip, fb?.tribunalTip ?? ''),
     ...(() => {
-      const rawIntro = asSafeString(raw.intro, fb?.intro ?? '');
+      const rawCombined = `${asSafeString(raw.intro)} ${asSafeString(raw.body)} ${asSafeString(raw.conclusion)}`;
+      const rawWords = countWords(stripHtmlToPlainText(rawCombined).trim());
+      const fbCombined = fb ? `${fb.intro ?? ''} ${fb.body ?? ''} ${fb.conclusion ?? ''}` : '';
+      const fbWords = countWords(stripHtmlToPlainText(fbCombined).trim());
+      const isShortObsoleteStub = rawWords < 160 && fbWords >= 300;
+
+      const rawIntro = isShortObsoleteStub ? (fb?.intro ?? '') : asSafeString(raw.intro, fb?.intro ?? '');
       const cleanedIntro = cleanTopicContentArtifacts(rawIntro);
       const orderedIntro = reorderIntroReusableFirst(cleanedIntro);
-      const rawBody = asSafeString(raw.body, fb?.body ?? '');
+      const rawBody = isShortObsoleteStub ? (fb?.body ?? '') : asSafeString(raw.body, fb?.body ?? '');
       const safeBody = cleanTopicContentArtifacts(rawBody);
-      const rawConclusion = asSafeString(raw.conclusion, fb?.conclusion ?? '');
+      const rawConclusion = isShortObsoleteStub ? (fb?.conclusion ?? '') : asSafeString(raw.conclusion, fb?.conclusion ?? '');
       const safeConclusion = cleanTopicContentArtifacts(rawConclusion);
       const existingVersions = Array.isArray(raw.versions)
         ? ([...(raw.versions as NonNullable<TopicItem['versions']>)] as NonNullable<TopicItem['versions']>)
         : fb?.versions
           ? [...fb.versions]
           : [];
+
+      if (isShortObsoleteStub && rawWords > 0) {
+        const oldIntro = asSafeString(raw.intro);
+        const oldBody = asSafeString(raw.body);
+        const oldConc = asSafeString(raw.conclusion);
+        if (!existingVersions.some((v) => v.body === oldBody)) {
+          existingVersions.unshift(
+            buildTopicVersion({
+              versions: existingVersions,
+              originLabel: 'Borrador inicial breve',
+              createdAt: formatExactTimestamp(),
+              intro: oldIntro,
+              body: oldBody,
+              conclusion: oldConc,
+              mnemonics,
+              idPrefix: 'ver-prev-stub',
+            })
+          );
+        }
+      }
 
       const plainRawIntro = stripHtmlToPlainText(rawIntro).replace(/\s+/g, ' ').trim();
       const plainOrderedIntro = stripHtmlToPlainText(orderedIntro).replace(/\s+/g, ' ').trim();

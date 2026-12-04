@@ -13,21 +13,177 @@ export const SPECIALTIES: SpecialtyOption[] = [
 
 export const INITIAL_NORMATIVA: NormativaItem[] = [];
 
-const TOPIC_04_INTRO = `Conforme al Decreto Foral 67/2022 por el que se establece el currículo de la ESO en Navarra y dentro del bloque de Geografía Física, la comprensión de las grandes unidades territoriales permite al alumnado interpretar el espacio como un sistema vivo donde interactúan medio físico y actividad antrópica. Desde este marco, el análisis del espacio geográfico peninsular y sus unidades morfoestructurales constituye un eje vertebrador esencial.`;
+const TOPIC_01_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020) y los currículos estatal (RD 217/2022 en ESO y RD 243/2022 en Bachillerato) y autonómico de la Comunidad Foral de Navarra (Decreto Foral 67/2022 y Decreto Foral 68/2022), el estudio de la Geografía Física y el Medio Ambiente resulta indispensable para desarrollar las competencias específicas vinculadas a la interpretación crítica del territorio, la sostenibilidad y la alfabetización digital orientada a los Objetivos de Desarrollo Sostenible (ODS), en particular el ODS 4, el ODS 9 y el ODS 11.
 
-const TOPIC_04_BODY = `1. EVOLUCIÓN GEOLÓGICA Y LITOLOGÍA PENINSULAR
-El zócalo herciniano paleozoico actúa como armazón central de la Península Ibérica, arrasado en penillanura tras el plegamiento varisco del Carbonífero. Posteriormente, la transgresión marina mesozoica depositó potentes estratos calizos en sus márgenes orientales. Finalmente, las orogenias alpina y herciniana determinaron el basculamiento hacia el Atlántico y la configuración de las tres grandes áreas litológicas:
-- Área silícea: rocas paleozoicas resistentes (granito, pizarra, cuarcita) en el tercio occidental peninsular y, en Navarra, en el macizo paleozoico de Cinco Villas y Quinto Real.
-- Área caliza: sedimentos mesozoicos plegados en forma de "Z" invertida desde los Montes Vascos y Pirineos hasta las Béticas. En Navarra conforma las sierras prepirenaicas (Urbasa, Andía, Leyre y Aralar) con un rico modelado kárstico.
-- Área arcillosa: materiales sedimentarios poco coherentes del Terciario y Cuaternario en las cuencas interiores y depresiones exteriores. Su máxima expresión foral se localiza en la Ribera tudelana y el corredor del Ebro.
+En este marco curricular, la comprensión de la Tierra como cuerpo celeste integrado en el cosmos y el dominio de la representación cartográfica constituyen el lenguaje instrumental por excelencia de la ciencia geográfica. Desde la Antigüedad clásica hasta la actual era digital, cartografiar el planeta ha permitido al ser humano localizar fenómenos, modelar procesos espaciales y planificar los recursos del territorio.`;
 
-2. LAS GRANDES UNIDADES MORFOESTRUCTURALES
-- La Meseta Central y sus unidades interiores: dividida por el Sistema Central (horst fallado de estructura germánica) y los Montes de Toledo, separando las submesetas Norte y Sur.
-- Los rebordes montañosos de la Meseta: Macizo Galaico-Leonés, Cordillera Cantábrica (transición silíceo-caliza), Sistema Ibérico (borde oriental) y Sierra Morena (escalón tectónico meridional).
-- Las cordilleras alpinas exteriores: Pirineos y Sistemas Béticos (divididos en Cordillera Penibética y Subbética, separadas por el surco intrabético). En los Pirineos destaca la transición geomorfológica hacia los Valles Pirenaicos navarros (Roncal, Salazar y Aezkoa), modelados por el glaciarismo cuaternario.
-- Las depresiones terciarias exteriores: la Depresión del Ebro (cuenca de antepaís rellena de sedimentos continentales y terrazas fluviales en la Ribera) y la Depresión del Guadalquivir, abierta al Atlántico.`;
+const TOPIC_01_BODY = `### 1. LA TIERRA EN EL UNIVERSO Y LA DINÁMICA PLANETARIA
+La Tierra se sitúa en la Vía Láctea dentro del sistema solar, orbitando como el tercer planeta rocoso en torno al Sol. Su morfología real no es una esfera geométrica perfecta, sino un geoide, achatado por los polos y ensanchado en el ecuador debido a la fuerza centrífuga de su dinámica interna. Dos movimientos astronómicos rigen los ritmos biológicos y espaciales del planeta:
+* **Movimiento de rotación:** Se efectúa de Oeste a Este sobre un eje inclinado 23° 27' respecto a la eclíptica durante un día sideral (23 horas, 56 minutos y 4 segundos). Origina la alternancia entre el día y la noche, la desviación aparente de fluidos por el efecto Coriolis y la estructuración del globo en 24 husos horarios de 15° cada uno, fijados a partir del meridiano de Greenwich en la Conferencia Internacional del Meridiano (1884).
+* **Movimiento de traslación:** Describe una trayectoria elíptica alrededor del Sol conforme a las leyes de Johannes Kepler (1609) a lo largo de 365 días, 5 horas y 48 minutos. La combinación de la traslación y la oblicuidad del eje polar genera las cuatro estaciones del año, marcadas astronómicamente por los solsticios y equinoccios, y determina la desigual insolación que divide la Tierra en zonas térmicas cálida, templadas y frías.
 
-const TOPIC_04_CONCLUSION = `En conclusión, el relieve peninsular no es un escenario estático, sino un recurso y condicionante directo para la sostenibilidad territorial y la ordenación de usos del suelo. En el aula de 3.º de ESO en Navarra, este tema se concreta en una Situación de Aprendizaje interdisciplinar orientada al análisis cartográfico con herramientas GIS de la Cuenca de Pamplona y el Parque Natural de Urbasa-Andía, aplicando principios DUA del Decreto Foral 72/2021 y la Ley Foral 14/2020.`;
+### 2. LA RED GEOGRÁFICA Y LOS SISTEMAS DE COORDENADAS
+Para la localización unívoca sobre la superficie planetaria se diseñó la red de coordenadas geográficas, basada en dos referencias angulares:
+* **Meridianos:** Semicírculos máximos perpendiculares al ecuador que convergen en los polos geográficos. Miden la longitud (de 0° a 180° Este u Oeste tomando como referencia Greenwich).
+* **Paralelos:** Círculos concéntricos paralelos al ecuador. Determinan la latitud (de 0° a 90° Norte o Sur).
+
+En la geodesia contemporánea, la traslación de coordenadas a soporte digital exige un sistema de referencia geodésico oficial. En Europa y España rige el sistema ETRS89 (Real Decreto 1071/2007), plenamente compatible con el sistema satelital global WGS84.
+
+### 3. TEORÍA DE LAS PROYECCIONES CARTOGRÁFICAS Y ESCALA
+La imposibilidad geométrica de trasladar una superficie esférica a un plano sin deformación obligó al desarrollo de las proyecciones cartográficas, clasificadas según la propiedad que conservan (conformes si preservan ángulos, equivalentes si conservan superficies y equidistantes si respetan distancias) y según la superficie geométrica proyectiva:
+* **Proyecciones cilíndricas:** Destaca la proyección conforme ideada por Gerardus Mercator (1569), básica en la navegación marítima aunque sobredimensiona las altas latitudes. Su variante transversal moderna, la proyección UTM (Universal Transverse Mercator), divide el planeta en 60 husos de 6° y constituye el estándar de la serie cartográfica del IGN (Instituto Geográfico Nacional) (España se ubica en los husos 29, 30 y 31).
+* **Proyecciones cónicas:** Como la cónica conforme de Johann Heinrich Lambert (1772), óptima para representar latitudes medias templadas con mínimas distorsiones.
+* **Proyecciones acimutales o planas:** Proyectan sobre un plano tangente (ortográfica, estereográfica o gnomónica), empleadas en la cartografía polar y aeronáutica.
+
+Toda representación se complementa con la escala (relación matemática numérica o gráfica entre el mapa y el terreno) y el modelado altimétrico mediante curvas de nivel o isolíneas.
+
+### 4. DE LA CARTOGRAFÍA ANALÓGICA A LAS GEOTECNOLOGÍAS: TELEDETECCIÓN Y SIG
+En el siglo XXI, la cartografía ha experimentado una revolución cuantitativa impulsada por tres herramientas:
+* **Teledetección aeroespacial:** Captura de imágenes multiespectrales desde satélites orbitales (NASA, ESA y el programa europeo Copernicus con satélites Sentinel) para el seguimiento de usos del suelo, sequías e incendios.
+* **Sistemas GNSS:** Constelaciones GPS y Galileo para el geoposicionamiento milimétrico.
+* **Sistemas de Información Geográfica (SIG):** Plataformas que integran bases de datos alfanuméricas con información espacial georreferenciada. En el marco de la Directiva INSPIRE (2007) y la Ley 14/2010 (LISIGE), la Comunidad Foral de Navarra destaca como pionera estatal mediante el SITNA (Sistema de Información Territorial de Navarra) y el portal abierto IDENA.
+
+| Año | Hito cartográfico o científico | Aportación clave |
+| :--- | :--- | :--- |
+| **siglo III a. C.** | **Eratóstenes de Cirene** | Medición de la circunferencia de la Tierra con precisión geométrica. |
+| **siglo II d. C.** | **Claudio Ptolomeo** | Sistematización de la cartografía y coordenadas en su obra *Geographia*. |
+| **1569** | **Gerardus Mercator** | Proyección cilíndrica conforme para la navegación oceánica. |
+| **1884** | **Conferencia Internacional del Meridiano** | Establecimiento universal del meridiano de Greenwich y husos horarios. |
+| **2007** | **Directiva INSPIRE (2007/2/CE)** | Armonización europea de infraestructuras de datos espaciales. |
+| **2010** | **Ley 14/2010 (LISIGE)** | Creación de la Infraestructura de Información Geográfica de España. |`;
+
+const TOPIC_01_CONCLUSION = `En el marco de la LOMLOE y el Decreto Foral 67/2022, este tema se articula en 1.º de ESO en Navarra mediante una Situación de Aprendizaje competencial: "Explorando el territorio navarro con SITNA e IDENA". El alumnado calcula distancias reales, interpreta coordenadas UTM y compara ortofotografías históricas y actuales de la Cuenca de Pamplona y Bardenas Reales, promoviendo la competencia digital y ciudadana.
+
+La evaluación se sustenta en rúbricas de desempeño formativo (Orden Foral 64/2022) combinadas con la coevaluación y el portafolio digital. Siguiendo el Decreto Foral 72/2021 sobre inclusión y Diseño Universal para el Aprendizaje (DUA), se ofrecen representaciones táctiles, visores simplificados y trabajo cooperativo en parejas heterogéneas. En síntesis, el lenguaje cartográfico empodera al alumnado para comprender críticamente los retos espaciales contemporáneos.
+
+### Bibliografía
+* Buzo Sánchez, I. y de Lázaro Torres, M.ª L. (2022). *Sistemas de Información Geográfica y Cartografía Digital en la Educación Secundaria*. Barcelona: Graó.
+* Gómez Mendoza, J. y Ortega Cantero, N. (2020). *Pensamiento geográfico y cartografía contemporánea*. Madrid: Alianza Editorial.
+* Joly, F. (2018). *La cartografía*. Barcelona: Ariel Geografía.
+* Puyol Antolín, R. y Estébanez Álvarez, J. (2021). *Análisis espacial y métodos de representación cartográfica*. Madrid: Síntesis.
+* Robinson, A. H., Morrison, J. L., Muehrcke, P. C., Kimerling, A. J. y Guptill, S. C. (2020). *Elementos de Cartografía*. Barcelona: Omega.`;
+
+const TOPIC_04_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020) y los currículos vigentes (RD 217/2022 en ESO, RD 243/2022 en Bachillerato y Decreto Foral 67/2022 en Navarra), el estudio del medio físico dota al alumnado de herramientas para comprender la génesis del paisaje y la fragilidad del equilibrio ecosistémico, en consonancia con el ODS 15 (Vida de ecosistemas terrestres). Dentro del bloque de Geografía Física, el análisis del espacio geográfico peninsular y sus unidades morfoestructurales constituye el armazón vertebrador indispensable.`;
+
+const TOPIC_04_BODY = `### 1. EVOLUCIÓN GEOLÓGICA Y LITOLOGÍA PENINSULAR
+La configuración física de la Península Ibérica responde a una prolongada historia geológica marcada por ciclos orogénicos y etapas de arrasamiento erosivo. El zócalo herciniano paleozoico actúa como núcleo rígido, fracturado y rejuvenecido en fases posteriores. La orogenia alpina del Terciario plegó los sedimentos mesozoicos marginales y elevó las grandes cordilleras, determinando una asimetría estructural con basculamiento hacia el Océano Atlántico. Esta evolución generó tres grandes dominios litológicos:
+* **Área silícea:** Materiales paleozoicos y precámbricos resistentes (granito, pizarra, gneis y cuarcita) localizados en el occidente peninsular (Galicia, Sistema Central, Montes de Toledo y Sierra Morena). En la Comunidad Foral de Navarra aflora con personalidad en el macizo paleozoico de Cinco Villas y Quinto Real.
+* **Área caliza:** Sedimentos marinos mesozoicos del secundario (calizas y dolomías) plegados durante el paroxismo alpino formando una gran "Z" invertida desde la Cordillera Cantábrica y Pirineos hasta los Sistemas Béticos. En Navarra vertebra las sierras prepirenaicas (Urbasa, Andía, Leyre, Aralar y Perdón), con modelados kársticos de dolinas, simas y lapiaces.
+* **Área arcillosa:** Materiales sedimentarios clásticos poco consolidados (arcillas, margas, yesos y arenas) depositados durante el Terciario y Cuaternario en las fosas tectónicas interiores y depresiones exteriores. En territorio foral alcanza su máxima expresión en la Ribera de Navarra y la depresión del Ebro, donde el modelado diferencial produce muelas y badlands característicos en las Bardenas Reales (Reserva de la Biosfera).
+
+### 2. LAS GRANDES UNIDADES MORFOESTRUCTURALES
+El relieve peninsular se estructura en torno a una meseta central elevada rodeada de rebordes montañosos, depresiones terciarias y cordilleras alpinas exteriores:
+* **La Meseta Central y sus unidades interiores:** Antigua penillanura arrasada dividida en dos submesetas por el Sistema Central (horst tectónico) y los Montes de Toledo.
+* **Los rebordes montañosos de la Meseta:** El Macizo Galaico-Leonés, la Cordillera Cantábrica (con los Picos de Europa), el Sistema Ibérico (borde nororiental) y Sierra Morena (flexión tectónica meridional).
+* **Las cordilleras alpinas exteriores:** Los Pirineos, con un eje axil paleozoico y sierras prepirenaicas donde destacan los valles glaciares navarros (Roncal, Salazar y Aezkoa), y los Sistemas Béticos (Penibética con Sierra Nevada y Subbética).
+* **Las depresiones terciarias exteriores:** La Depresión del Ebro (cuenca sedimentaria de antepaís) y la Depresión del Guadalquivir, abierta a la influencia oceánica atlántica.
+
+| Era geológica | Orogenia o fase tectónica | Manifestación en España y Navarra |
+| :--- | :--- | :--- |
+| **Paleozoico** | **Orogenia herciniana (varisca)** | Formación del macizo hespérico (Cinco Villas en Navarra). |
+| **Mesozoico** | **Transgresiones marinas** | Sedimentación caliza y dolomítica en mares exteriores. |
+| **Terciario** | **Orogenia alpina** | Levantamiento de Pirineos y Béticas; formación fosa del Ebro. |
+| **Cuaternario** | **Glaciarismo y erosión fluvial** | Modelado de valles glaciares pirenaicos y terrazas fluviales. |`;
+
+const TOPIC_04_CONCLUSION = `En conclusión, el relieve peninsular no es un mero escenario pasivo, sino un condicionante dinámico de los recursos hídricos, el poblamiento y la vulnerabilidad ante riesgos naturales. En 3.º de ESO en Navarra, este tema se transpone mediante una Situación de Aprendizaje de investigación geomorfológica combinando trabajo de campo en el Parque Natural de Urbasa-Andía y Bardenas Reales con el visor cartográfico SITNA, bajo la Orden Foral 64/2022 y el Decreto Foral 72/2021 de inclusión educativa y DUA.
+
+### Bibliografía
+* Floristán Samanes, A. (2020). *Geografía Física de España*. Barcelona: Ariel.
+* Gutiérrez Elorza, M. (2021). *Geomorfología*. Madrid: Pearson Educación.
+* Muñoz Jiménez, J. (2019). *Geografía de los paisajes de España*. Madrid: Síntesis.
+* Terán, M. de, Solé Sabarís, L. y Vilà Valentí, J. (2022). *Geografía Regional de España*. Barcelona: Ariel.`;
+
+const TOPIC_06_INTRO = `Conforme a la LOMLOE (Ley Orgánica 3/2020) y los currículos de la ESO y Bachillerato (RD 217/2022, RD 243/2022 y Decreto Foral 67/2022 en Navarra), el estudio de los recursos hídricos capacita al alumnado para valorar críticamente la sostenibilidad ambiental y la gobernanza del agua, en estrecha sintonía con el ODS 6 (Agua limpia y saneamiento) y la Ley Foral 14/2020 de Cambio Climático y Transición Energética. En este encuadre, la red hidrográfica peninsular sintetiza la interacción entre la estructura morfotectónica y los regímenes climáticos.`;
+
+const TOPIC_06_BODY = `### 1. FACTORES CONDICIONANTES Y REGÍMENES FLUVIALES PENINSULARES
+El comportamiento de los ríos peninsulares está regulado por factores físicos y antrópicos determinantes:
+* **El relieve y la asimetría hidrográfica:** El basculamiento herciniano hacia el oeste canaliza el 69% de las aguas peninsulares hacia el Océano Atlántico, frente al 31% que vierte al Mar Cantábrico y al Mediterráneo.
+* **El clima y la precipitación:** Determina regímenes nival (cabeceras pirenaicas por encima de 2.000 m con máximo en primavera por deshielo), pluvio-nival (ríos pirenaicos navarros como el Irati y Salazar), pluvial oceánico (ríos regulares y caudalosos) y pluvial mediterráneo (con estiajes estivales acusados y crecidas súbitas otoñales en forma de gota fría o DANA).
+* **La litología y el balance hídrico:** La permeabilidad de los macizos kársticos (sierras de Urbasa y Andía) alimenta potentes surgencias freáticas, como el nacedero del Urederra.
+
+### 2. LAS GRANDES VERTIENTES Y LA DINÁMICA FLUVIAL EN NAVARRA
+La península se divide en tres vertientes bien contrastadas:
+* **Vertiente cantábrica:** Ríos cortos, torrenciales y de fuerte pendiente con elevado poder erosivo (Nalón, Nervión, Bidasoa). En Navarra, la cuenca cantábrica comprende el río Bidasoa y sus regatas asociadas en Baztan-Bidasoa, caracterizadas por su régimen regular y caudaloso sin estiaje acusado.
+* **Vertiente atlántica:** Grandes cuencas fluviales de recorrido horizontal (Miño, Duero, Tajo, Guadiana y Guadalquivir). Presentan un estiaje estival moderado o acusado a medida que se avanza hacia el sur peninsular.
+* **Vertiente mediterránea:** A excepción del río Ebro, agrupa cursos de caudal irregular y torrencial (Júcar, Segura, Turia, Ter). El Ebro (910 km) actúa como gran eje vertebrador peninsular y foral, recogiendo los aportes pirenaicos navarros de sus afluentes fundamentales: el Aragón (con el Irati), el Arga y el Ega, frente a los aportes más modestos de la margen derecha (río Queiles y Alhama en Tudela).
+
+### 3. APROVECHAMIENTO SOSTENIBLE, MARCO NORMATIVO Y REGULACIÓN
+La gestión del agua en España y Navarra está regulada por la Directiva Marco del Agua (Directiva 2000/60/CE), el Real Decreto Legislativo 1/2001 (Texto Refundido de la Ley de Aguas) y la planificación de las cuencas por la Confederación Hidrográfica del Ebro (CHE). En Navarra, infraestructuras estratégicas como el embalse de Yesa, el embalse de Itoiz y el Canal de Navarra conviven con el reto de garantizar los caudales ecológicos y la renaturalización de riberas fluviales.
+
+| Vertiente | Ríos principales | Régimen característico | Proyección en Navarra |
+| :--- | :--- | :--- | :--- |
+| **Cantábrica** | Nalón, Nervión, Bidasoa | Pluvial oceánico regular | Cuenca del Bidasoa (vertiente atlántica húmeda). |
+| **Atlántica** | Duero, Tajo, Guadiana, Guadalquivir | Pluvial mediterráneo continentalizado | Aporte general peninsular hacia el oeste. |
+| **Mediterránea** | Ebro, Júcar, Segura, Turia | Pluvio-nival a pluvial mediterráneo | Eje del Ebro y afluentes forales (Aragón, Arga, Ega). |`;
+
+const TOPIC_06_CONCLUSION = `En el marco del Decreto Foral 67/2022 y la Orden Foral 64/2022, este tema se transpone en 3.º de ESO mediante una Situación de Aprendizaje orientada a la auditoría del uso del agua y el análisis de la renaturalización del río Arga en la Comarca de Pamplona o del río Ebro en Tudela. Siguiendo el Decreto Foral 72/2021 (DUA), se fomenta la accesibilidad cognitiva con gráficos de aforos interactivos del Gobierno de Navarra y trabajo cooperativo por roles.
+
+### Bibliografía
+* Arrojo Agudo, P. (2021). *El reto ético de la nueva cultura del agua*. Barcelona: Icaria.
+* Gil Olcina, A. y Morales Gil, A. (2020). *Aguas de superficie y aguas subterráneas en España*. Alicante: Universidad de Alicante.
+* Moral, L. del (2022). *Planificación hidrológica y sostenibilidad territorial en las cuencas ibéricas*. Sevilla: Universidad de Sevilla.
+* Saurí, D. y Vallès, M. (2023). *Geografía del agua: retos ambientales y gobernanza*. Barcelona: Bellaterra.`;
+
+const TOPIC_36_INTRO = `En coherencia con la LOMLOE (Ley Orgánica 3/2020), el Decreto Foral 67/2022 de Secundaria y el Decreto Foral 68/2022 de Bachillerato, el estudio de la historia foral dota al alumnado navarro de las claves identitarias, jurídicas e institucionales que fundamentan la singularidad de nuestro régimen foral amparado por la Disposición Adicional Primera de la Constitución Española y la LORAFNA (Ley Orgánica 13/1982). En este contexto histórico, el Reino de Navarra medieval constituyó un modelo paradigmático de monarquía pactista en el occidente europeo.`;
+
+const TOPIC_36_BODY = `### 1. DEL REINO DE PAMPLONA AL REINO DE NAVARRA: DINÁMICAS DINÁSTICAS
+El núcleo pamplonés surgido en el siglo IX bajo Íñigo Arista frente a la presión carolingia y andalusí se transformó durante el reinado de Sancho III el Mayor (1004-1035) en la gran potencia hegemónica cristiana peninsular. Tras la separación de Aragón en 1134 con García Ramírez el Restaurador, Sancho VI el Sabio (1150-1194) sustituyó formalmente la titulación de "Rey de Pamplona" por la de "Rey de Navarra" (1162), fijando la red de villas y la frontera territorial ante Castilla y Aragón.
+
+A partir del siglo XIII, la extinción de la dinastía Jimena enlazó al reino con prestigiosas casas nobiliarias de origen francés (Champaña con Teobaldo I, Capetos y la dinastía de Évreux). El reinado de Carlos III el Noble (1387-1425) supuso la cúspide del esplendor bajomedieval navarro, reflejado en la construcción de los palacios reales de Olite y Tafalla y la pacificación urbana con el Privilegio de la Unión de Pamplona (1423).
+
+### 2. EL PACTISMO Y LA ARTICULACIÓN INSTITUCIONAL FORAL
+La especificidad política de Navarra radicó en el régimen pactista ("Antes fueron leyes que reyes"), articulado en órganos de gobierno e instituciones consuetudinarias de gran solidez:
+* **El Fuero General de Navarra (1238):** Compilación escrita del derecho consuetudinario navarro que el monarca debía jurar acatar previamente a su coronación y alzamiento sobre el escudo.
+* **Las Cortes del Reino de Navarra:** Órgano representativo estamental estructurado en Tres Brazos: eclesiástico (obispos y abades), militar o nobiliario (ricos hombres y caballeros) y de las universidades o buenas villas (representantes de las ciudades forales). Su consentimiento resultaba obligatorio para la aprobación de leyes y pedidos extraordinarios.
+* **El Consejo Real y la Cort Mayor:** Órganos consultivos, de administración de justicia y gobierno ordinario de la monarquía.
+* **La Cámara de Comptos (creada en 1365):** Instituida con carácter permanente por Carlos II el Malo como tribunal de cuentas para fiscalizar la administración de la hacienda regia y registrar los bienes de la Corona, siendo hoy la institución fiscalizadora más antigua de España.
+* **Las Merindades históricas:** División administrativa de Navarra articulada en cinco distritos: Pamplona, Estella, Tudela, Sangüesa y Olite (creada en 1407 por Carlos III el Noble), además de la merindad de Ultrapuertos.
+
+| Año | Hito institucional del Reino de Navarra | Trascendencia política y jurídica |
+| :--- | :--- | :--- |
+| **1162** | **Sancho VI el Sabio** | Adopción oficial del título de "Rey de Navarra". |
+| **1238** | **Fuero General de Navarra** | Fijación escrita de los fueros y consolidación del pactismo. |
+| **1365** | **Creación de la Cámara de Comptos** | Institucionalización de la fiscalización permanente de la hacienda regia. |
+| **1407** | **Merindad de Olite** | Configuración definitiva de las cinco merindades históricas navarras. |
+| **1423** | **Privilegio de la Unión** | Unificación jurídica de los tres burgos de Pamplona por Carlos III el Noble. |`;
+
+const TOPIC_36_CONCLUSION = `En el marco curricular navarro (DF 67/2022 y OF 64/2022), el estudio de las instituciones medievales forales se plasma en 2.º de ESO en una Situación de Aprendizaje vivencial: una simulación parlamentaria de las Cortes de Olite donde el alumnado analiza fuentes archivísticas reales del Archivo General de Navarra y debate la limitación del poder. Aplicando el DF 72/2021 (DUA), se combinan transcripciones paleográficas adaptadas, dramatización y evaluación formativa por rúbricas.
+
+### Bibliografía
+* Fortún Pérez de Ciriza, L. J. (2020). *Fueros e instituciones de Navarra en la Edad Media*. Pamplona: Gobierno de Navarra.
+* Lacarra, J. M.ª (2021). *Historia del Reino de Navarra en la Edad Media*. Pamplona: Ediciones y Libros.
+* Martín Duque, A. J. (2022). *Génesis del Reino de Pamplona y origen de Navarra*. Pamplona: Institución Príncipe de Viana.
+* Miranda García, F. (2021). *La fiscalidad y las finanzas del Reino de Navarra en la Baja Edad Media*. Pamplona: Universidad Pública de Navarra (UPNA).`;
+
+const TOPIC_52_INTRO = `En coherencia con la LOMLOE (Ley Orgánica 3/2020) y los currículos forales (Decreto Foral 67/2022 y Decreto Foral 68/2022), el estudio demográfico dota al alumnado de herramientas sociológicas y cartográficas para interpretar la cohesión territorial y los retos del envejecimiento poblacional, en directa sintonía con el ODS 10 (Reducción de las desigualdades) y el ODS 11 (Ciudades y comunidades sostenibles). Desde esta perspectiva, la población española y navarra ejemplifica la transición hacia un régimen demográfico postindustrial maduro.`;
+
+const TOPIC_52_BODY = `### 1. EVOLUCIÓN HISTÓRICA Y RÉGIMEN DEMOGRÁFICO ACTUAL
+La población española ha transitado a lo largo del siglo XX desde un régimen demográfico antiguo (alta natalidad y mortalidad) hacia un modelo demográfico moderno caracterizado por:
+* **Fecundidad en mínimos históricos:** El índice sintético de fecundidad en España se sitúa en 1,16 hijos por mujer (según datos del INE actualizados a 2024-2026), notablemente por debajo del umbral de reemplazo generacional (2,1). En Navarra la cifra se mantiene en 1,28 hijos por mujer (fuente Nastat).
+* **Elevada esperanza de vida:** Supera los 83,5 años al nacer (86 años para mujeres y 80,8 para varones), lo que posiciona a España entre los países con mayor longevidad del planeta.
+* **Envejecimiento de la estructura de edades:** Más del 20% de la población total supera los 65 años, generando pirámides de población en forma de bulbo o urna con una base estrecha y cúspide ancha.
+* **El saldo migratorio como motor de compensación:** El crecimiento vegetativo natural negativo se compensa exclusivamente gracias a los flujos de inmigración internacional, que rejuvenecen la población activa y sostienen la pirámide laboral.
+
+### 2. DESEQUILIBRIOS TERRITORIALES Y LA REALIDAD DEMOGRÁFICA NAVARRA
+La distribución espacial de la población presenta un marcado contraste entre el dinamismo del litoral peninsular y la concentración macrocefálica de Madrid frente al vaciamiento interior ("España despoblada"). En la Comunidad Foral de Navarra (que supera los 670.000 habitantes según el Instituto de Estadística de Navarra - Nastat) se reproduce este patrón de polarización:
+* **Área metropolitana de la Comarca de Pamplona:** Concentra más del 55% de la población foral y el grueso de los servicios y actividad industrial.
+* **Eje del Ebro y comarca de Tudela:** Segundo foco demográfico y económico, impulsado por la agroindustria y la posición de paso entre el Cantábrico y el Mediterráneo.
+* **El reto demográfico en los valles pirenaicos y comarcas rurales:** Valles como Roncal, Salazar y Aezkoa, junto a zonas de Tierra Estella y la Navarra Media oriental, experimentan una acusada pérdida de densidad, envejecimiento poblacional y masculinización rural.
+
+| Variable demográfica | Dato España (INE 2024-2026) | Dato Navarra (Nastat 2024-2026) | Tendencia e implicación territorial |
+| :--- | :--- | :--- | :--- |
+| **Población total** | ~48,6 millones hab. | ~675.000 hab. | Crecimiento sustentado en saldo migratorio exterior. |
+| **Tasa de fecundidad** | 1,16 hijos / mujer | 1,28 hijos / mujer | Invierno demográfico y necesidad de conciliación. |
+| **Población > 65 años** | 20,4% | 20,1% | Presión sobre el sistema sociosanitario y pensiones. |
+| **Concentración urbana** | > 80% en ciudades | > 55% en Cuenca de Pamplona | Polarización espacial y despoblamiento rural. |`;
+
+const TOPIC_52_CONCLUSION = `En el marco del Decreto Foral 67/2022 y la Orden Foral 64/2022, el análisis demográfico se articula en 3.º de ESO mediante una Situación de Aprendizaje de investigación empírica: "El reto demográfico en Navarra: de la Comarca de Pamplona a los Pirineos". El alumnado construye pirámides de población con datos reales del Nastat y diseña un plan municipal de fijación juvenil en zonas rurales despobladas. Siguiendo el Decreto Foral 72/2021 (DUA), se utilizan gráficos táctiles interactivos y portafolios digitales de evaluación.
+
+### Bibliografía
+* Abellán García, A. y Pujol Rodríguez, R. (2022). *Un perfil de las personas mayores en España: indicadores demográficos y de salud*. Madrid: CSIC.
+* García Ballesteros, A. y Jiménez Blasco, B. (2021). *Geografía de la población en España: dinámicas, desequilibrios y retos*. Madrid: Síntesis.
+* Puyol Antolín, R. (2020). *Demografía y territorio en el siglo XXI*. Barcelona: Ariel.
+* Vinuesa Angulo, J. (2023). *La despoblación rural en España: causas, dinámicas espaciales y políticas públicas*. Madrid: CIS.`;
 
 export const INITIAL_TOPICS: TopicItem[] = [
   {
@@ -121,15 +277,9 @@ La circulación general atmosférica (Corriente en Chorro o Jet Stream) y los ce
     aulaApplication: 'Trabajo por proyectos: Las Cortes de Olite y el pactismo foral.',
     tribunalTip:
       'Alta probabilidad de valoración positiva por tribunal local si citas el Fuero General de Navarra y la Cámara de Comptos (1365).',
-    intro: `De acuerdo con el Decreto Foral 67/2022 y el respeto a la singularidad histórica reconocida en la LORAFNA (1982), el estudio del bloque de Historia Foral dota al alumnado de referentes clave sobre el origen de nuestras instituciones y del derecho público foral. En concreto, la articulación institucional del Reino de Navarra durante la Baja Edad Media constituye un ejemplo paradigmático de monarquía pactista en la Europa occidental.`,
-    body: `1. DE REINO DE PAMPLONA A REINO DE NAVARRA Y DINASTÍAS
-Desde la dinastía Jimena (Sancho III el Mayor) hasta las casas francesas (Champaña, Évreux con Carlos III el Noble), la consolidación territorial fijó la frontera y las merindades históricas (Pamplona, Estella, Tudela, Sangüesa y Olite).
-
-2. EL PACTISMO Y LAS INSTITUCIONES FORALES
-- El Fuero General de Navarra (siglo XIII): compilación consuetudinaria que limitaba el poder regio mediante el juramento previo ("Antes fueron leyes que reyes").
-- Las Cortes del Reino (Tres Brazos: eclesiástico, militar/nobleza y universidades/buenas villas).
-- El Consejo Real, la Cort Mayor y la Cámara de Comptos (creada en 1365 por Carlos II para fiscalizar la hacienda regia).`,
-    conclusion: `En Secundaria en Navarra (DF 67/2022), la recreación histórica de las Cortes reunidas en el Palacio Real de Olite permite trabajar la competencia ciudadana y el análisis de fuentes primarias medievales con medidas inclusivas del DF 72/2021.`,
+    intro: TOPIC_36_INTRO,
+    body: TOPIC_36_BODY,
+    conclusion: TOPIC_36_CONCLUSION,
     mnemonics: [
       {
         id: 'mn-36-1',
@@ -165,13 +315,9 @@ Desde la dinastía Jimena (Sancho III el Mayor) hasta las casas francesas (Champ
     aulaApplication: 'Evolución demográfica comarcas de Navarra (Ribera vs Pirineos).',
     tribunalTip:
       'Incluye datos recientes del Instituto de Estadística de Navarra (Nastat) comparando el Valle de Roncal con la Cuenca de Pamplona.',
-    intro: `En el marco del Decreto Foral 67/2022 y el DF 72/2021, analizar los procesos socioespaciales permite sensibilizar al alumnado ante el reto demográfico y la cohesión territorial en la Comunidad Foral. Desde esta perspectiva, la estructura y dinámica demográfica española refleja la transición hacia un régimen postindustrial caracterizado por el envejecimiento y la polarización territorial.`,
-    body: `1. EVOLUCIÓN Y REGÍMENES DEMOGRÁFICOS
-Del régimen antiguo al moderno: caída de la fecundidad por debajo del nivel de reemplazo (1,16 hijos/mujer) y elevada esperanza de vida. El saldo migratorio actúa como principal motor de crecimiento vegetativo compensatorio.
-
-2. DESEQUILIBRIOS TERRITORIALES Y CASO NAVARRO
-Concentración en la Cuenca de Pamplona (más del 55% de la población foral) y eje industrial del Ebro-Tudela frente al despoblamiento de los valles pirenaicos (Roncal, Salazar) y Tierra Estella.`,
-    conclusion: `Mediante Situaciones de Aprendizaje basadas en pirámides de población del Nastat (DF 67/2022 y OF 64/2022), el alumnado formula propuestas de desarrollo rural sostenible para frenar la despoblación en las comarcas de montaña navarras.`,
+    intro: TOPIC_52_INTRO,
+    body: TOPIC_52_BODY,
+    conclusion: TOPIC_52_CONCLUSION,
     mnemonics: [
       {
         id: 'mn-52-1',
@@ -200,14 +346,9 @@ Concentración en la Cuenca de Pamplona (más del 55% de la población foral) y 
     normativaCode: 'DF 67/2022 · Saberes Geografía',
     aulaApplication: 'La divisoria de aguas en Navarra: Bidasoa (cantábrica) vs Arga/Aragón/Ebro (mediterránea).',
     tribunalTip: 'Navarra es un laboratorio hídrico único con doble vertiente en pocos kilómetros.',
-    intro: `Conforme al Decreto Foral 67/2022 dentro del bloque de Geografía Física, estudiar la dinámica de los recursos naturales capacita al alumnado para valorar la gestión sostenible del territorio en la Comunidad Foral. En este sentido, la red hidrográfica peninsular sintetiza la estrecha dependencia entre el armazón morfoestructural y la dinámica climática.`,
-    body: `1. FACTORES DE LOS REGÍMENES FLUVIALES
-Relieve (asimetría hacia el Atlántico), clima (regímenes nival, pluvio-nival y pluvial mediterráneo) y litología kárstica (acuíferos de Urbasa-Andía y nacedero del Urederra).
-
-2. VERTIENTES PENINSULARES Y RED NAVARRA
-- Vertiente cantábrica: ríos cortos, caudalosos y regulares (Bidasoa).
-- Vertiente mediterránea: el Ebro y sus afluentes pirenaicos navarros (Arga, Ega, Aragón-Irati) de régimen pluvio-nival.`,
-    conclusion: `En 3.º de ESO en Navarra, la Situación de Aprendizaje analiza los caudales ecológicos de la Confederación Hidrográfica del Ebro y el impacto del Canal de Navarra bajo el prisma de la Ley Foral 14/2020.`,
+    intro: TOPIC_06_INTRO,
+    body: TOPIC_06_BODY,
+    conclusion: TOPIC_06_CONCLUSION,
     mnemonics: [
       {
         id: 'mn-06-1',
@@ -234,23 +375,27 @@ Relieve (asimetría hacia el Atlántico), clima (regímenes nival, pluvio-nival 
     normativaCode: 'DF 67/2022 · Competencia Digital',
     aulaApplication: 'Uso de SITNA (Sistema de Información Territorial de Navarra) e IDENA en 1.º ESO.',
     tribunalTip: 'Citar el visor cartográfico SITNA/IDENA del Gobierno de Navarra marca la diferencia.',
-    intro: `Bajo el Decreto Foral 67/2022, la alfabetización espacial mediante herramientas y sistemas digitales prepara al alumnado navarro para interpretar el territorio con rigor científico. Así, la representación cartográfica constituye el lenguaje instrumental por excelencia de la ciencia geográfica al abordar la Tierra en el universo, escalas, proyecciones y coordenadas.`,
-    body: `1. MOVIMIENTOS TERRESTRES Y RED GEOGRÁFICA
-Rotación, traslación, husos horarios, meridianos y paralelos.
-
-2. PROYECCIONES Y SISTEMAS DE INFORMACIÓN GEOGRÁFICA (GIS)
-Proyecciones cilíndricas (Mercator, UTM), cónicas y acimutales. Aplicación de la cartografía digital abierta mediante IDENA/SITNA.`,
-    conclusion: `En el aula foral se diseña una Situación de Aprendizaje de orientación topográfica con mapas 1:25.000 de la Cuenca de Pamplona aplicando la OF 64/2022.`,
+    intro: TOPIC_01_INTRO,
+    body: TOPIC_01_BODY,
+    conclusion: TOPIC_01_CONCLUSION,
     mnemonics: [
       {
         id: 'mn-01-1',
         title: 'Proyecciones "C-C-A"',
         detail: 'Cilíndrica (ecuatoriales), Cónica (latitudes medias como Navarra), Acimutal (polares).',
       },
+      {
+        id: 'mn-01-2',
+        title: 'Husos UTM España: 29-30-31',
+        detail: 'Huso 29 (Galicia-Oeste), Huso 30 (Centro, Madrid, Navarra), Huso 31 (Cataluña-Baleares).',
+      },
     ],
-    sources: [{ id: 'src-01-1', name: 'IDENA_Guia_Cartografia_Navarra.pdf', pages: 'Pág 1-14' }],
-    lastModified: 'hace 6 días',
-    lastStudiedDaysAgo: 6,
+    sources: [
+      { id: 'src-01-1', name: 'IDENA_Guia_Cartografia_Navarra.pdf', pages: 'Pág 1-14' },
+      { id: 'src-01-2', name: 'IGN_Conceptos_Cartografia_Sistemas_Proyeccion.pdf', pages: 'Pág 5-28' },
+    ],
+    lastModified: 'hoy',
+    lastStudiedDaysAgo: 0,
     nextReviewStage: 'R3',
   },
   {

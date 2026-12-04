@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   ChevronDown,
   Download,
@@ -27,7 +28,7 @@ import {
 } from 'lucide-react';
 import { TopicPrintPreviewModal } from './TopicPrintPreviewModal';
 import { AudioPlayerBar, DictationStatusBar, MobileVoiceDock } from './VoiceControlsBar';
-import { SPECIALTIES } from '../data/initialData';
+import { INITIAL_TOPICS, SPECIALTIES } from '../data/initialData';
 import type {
   AiFeedbackResult,
   NormativaAuditResult,
@@ -985,6 +986,38 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setVersionNotice(`Versión "${version.label}" eliminada del historial.`);
   };
 
+  const handleLoadOfficialDevelopedTopic = () => {
+    const official = INITIAL_TOPICS.find((t) => t.id === topic.id || t.number === topic.number);
+    if (!official) {
+      setVersionNotice('Este tema no dispone de un desarrollo base cargado.');
+      return;
+    }
+    const existing = ensureTopicVersions(topic);
+    const newVer = buildTopicVersion({
+      versions: existing,
+      originLabel: 'Oficial Completo (750 pal.)',
+      createdAt: formatExactTimestamp(),
+      intro: official.intro,
+      body: official.body,
+      conclusion: official.conclusion,
+      mnemonics: official.mnemonics,
+      idPrefix: 'ver-oficial-750',
+    });
+    onUpdateTopic(topic.id, {
+      intro: official.intro,
+      body: official.body,
+      conclusion: official.conclusion,
+      mnemonics: official.mnemonics && official.mnemonics.length > 0 ? official.mnemonics : topic.mnemonics,
+      aulaApplication: official.aulaApplication || topic.aulaApplication,
+      tribunalTip: official.tribunalTip || topic.tribunalTip,
+      status: 'ready',
+      versions: [...existing, newVer],
+      lastModified: 'ahora',
+    });
+    onSaveNow();
+    setVersionNotice('Desarrollo oficial completo (~750 palabras) cargado con éxito en las Cajas 1–4.');
+  };
+
   const effectiveNormativaForAudit =
     visibleNormativa.length > 0 ? visibleNormativa : normativa;
 
@@ -1504,11 +1537,32 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
                 <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={handleLoadOfficialDevelopedTopic}
+                title="Cargar el desarrollo oficial completo (~750 palabras) con LOMLOE, Decreto Foral 67/2022 y bibliografía 2019–2026"
+                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-salvia shrink-0" />
+                <span>Cargar tema oficial (~750 pal.)</span>
+              </button>
             </div>
 
             {/* Menú desplegable limpio en móvil para Acciones IA y Descarga Completa */}
             {mobileToolsOpen && (
               <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileToolsOpen(false);
+                    handleLoadOfficialDevelopedTopic();
+                  }}
+                  className="min-h-[44px] px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <BookOpen className="w-4 h-4 text-salvia shrink-0" />
+                  <span>Cargar tema oficial (~750 pal.)</span>
+                </button>
                 <button
                   type="button"
                   disabled={pdfSummarizing}
