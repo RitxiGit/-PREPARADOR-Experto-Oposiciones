@@ -1,6 +1,7 @@
 import type { AppState, NormativaItem, SpecialtyId, SpecialtyOption, TopicItem } from '../types';
 import { BOE_226_GEOGRAFIA_HISTORIA } from './boe226Data';
 import { buildRecommendedSynergySelection, getTopicSynergyInfo } from '../utils/synergyEngine';
+import { buildDefaultLegislativeIntroHtml, ensureLegislativeIntro } from '../utils/topicHelpers';
 
 export const SPECIALTIES: SpecialtyOption[] = [
   {
@@ -13,7 +14,7 @@ export const SPECIALTIES: SpecialtyOption[] = [
 
 export const INITIAL_NORMATIVA: NormativaItem[] = [];
 
-const TOPIC_01_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020) y los currículos estatal (RD 217/2022 en ESO y RD 243/2022 en Bachillerato) y autonómico de la Comunidad Foral de Navarra (Decreto Foral 67/2022 y Decreto Foral 68/2022), el estudio de la Geografía Física y el Medio Ambiente resulta indispensable para desarrollar las competencias específicas vinculadas a la interpretación crítica del territorio, la sostenibilidad y la alfabetización digital orientada a los Objetivos de Desarrollo Sostenible (ODS), en particular el ODS 4, el ODS 9 y el ODS 11.
+const TOPIC_01_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, que establecen el currículo en la Educación Secundaria Obligatoria y en el Bachillerato, este tema contribuye al desarrollo de Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato, articulando los saberes básicos de alfabetización espacial, las competencias específicas vinculadas a la interpretación crítica del territorio y los Objetivos de Desarrollo Sostenible (ODS 4, ODS 9 y ODS 11).
 
 En este marco curricular, la comprensión de la Tierra como cuerpo celeste integrado en el cosmos y el dominio de la representación cartográfica constituyen el lenguaje instrumental por excelencia de la ciencia geográfica. Desde la Antigüedad clásica hasta la actual era digital, cartografiar el planeta ha permitido al ser humano localizar fenómenos, modelar procesos espaciales y planificar los recursos del territorio.`;
 
@@ -63,7 +64,7 @@ La evaluación se sustenta en rúbricas de desempeño formativo (Orden Foral 64/
 * Puyol Antolín, R. y Estébanez Álvarez, J. (2021). *Análisis espacial y métodos de representación cartográfica*. Madrid: Síntesis.
 * Robinson, A. H., Morrison, J. L., Muehrcke, P. C., Kimerling, A. J. y Guptill, S. C. (2020). *Elementos de Cartografía*. Barcelona: Omega.`;
 
-const TOPIC_04_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020) y los currículos vigentes (RD 217/2022 en ESO, RD 243/2022 en Bachillerato y Decreto Foral 67/2022 en Navarra), el estudio del medio físico dota al alumnado de herramientas para comprender la génesis del paisaje y la fragilidad del equilibrio ecosistémico, en consonancia con el ODS 15 (Vida de ecosistemas terrestres). Dentro del bloque de Geografía Física, el análisis del espacio geográfico peninsular y sus unidades morfoestructurales constituye el armazón vertebrador indispensable.`;
+const TOPIC_04_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema contribuye al desarrollo de Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato, integrando los saberes básicos sobre el medio físico, las competencias específicas de análisis territorial y los Objetivos de Desarrollo Sostenible (ODS), especialmente el ODS 15 (Vida de ecosistemas terrestres). Dentro del bloque de Geografía Física, el análisis del espacio geográfico peninsular y sus unidades morfoestructurales constituye el armazón vertebrador indispensable.`;
 
 const TOPIC_04_BODY = `### 1. EVOLUCIÓN GEOLÓGICA Y LITOLOGÍA PENINSULAR
 La configuración física de la Península Ibérica responde a una prolongada historia geológica marcada por ciclos orogénicos y etapas de arrasamiento erosivo. El zócalo herciniano paleozoico actúa como núcleo rígido, fracturado y rejuvenecido en fases posteriores. La orogenia alpina del Terciario plegó los sedimentos mesozoicos marginales y elevó las grandes cordilleras, determinando una asimetría estructural con basculamiento hacia el Océano Atlántico. Esta evolución generó tres grandes dominios litológicos:
@@ -93,7 +94,7 @@ const TOPIC_04_CONCLUSION = `En conclusión, el relieve peninsular no es un mero
 * Muñoz Jiménez, J. (2019). *Geografía de los paisajes de España*. Madrid: Síntesis.
 * Terán, M. de, Solé Sabarís, L. y Vilà Valentí, J. (2022). *Geografía Regional de España*. Barcelona: Ariel.`;
 
-const TOPIC_06_INTRO = `Conforme a la LOMLOE (Ley Orgánica 3/2020) y los currículos de la ESO y Bachillerato (RD 217/2022, RD 243/2022 y Decreto Foral 67/2022 en Navarra), el estudio de los recursos hídricos capacita al alumnado para valorar críticamente la sostenibilidad ambiental y la gobernanza del agua, en estrecha sintonía con el ODS 6 (Agua limpia y saneamiento) y la Ley Foral 14/2020 de Cambio Climático y Transición Energética. En este encuadre, la red hidrográfica peninsular sintetiza la interacción entre la estructura morfotectónica y los regímenes climáticos.`;
+const TOPIC_06_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema contribuye a Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato, desarrollando los saberes básicos y las competencias específicas sobre recursos hídricos, sostenibilidad ambiental y gobernanza del agua, en estrecha sintonía con los Objetivos de Desarrollo Sostenible (ODS), especialmente el ODS 6 (Agua limpia y saneamiento), y la Ley Foral 14/2020 de Cambio Climático y Transición Energética. En este encuadre, la red hidrográfica peninsular sintetiza la interacción entre la estructura morfotectónica y los regímenes climáticos.`;
 
 const TOPIC_06_BODY = `### 1. FACTORES CONDICIONANTES Y REGÍMENES FLUVIALES PENINSULARES
 El comportamiento de los ríos peninsulares está regulado por factores físicos y antrópicos determinantes:
@@ -124,7 +125,7 @@ const TOPIC_06_CONCLUSION = `En el marco del Decreto Foral 67/2022 y la Orden Fo
 * Moral, L. del (2022). *Planificación hidrológica y sostenibilidad territorial en las cuencas ibéricas*. Sevilla: Universidad de Sevilla.
 * Saurí, D. y Vallès, M. (2023). *Geografía del agua: retos ambientales y gobernanza*. Barcelona: Bellaterra.`;
 
-const TOPIC_36_INTRO = `En coherencia con la LOMLOE (Ley Orgánica 3/2020), el Decreto Foral 67/2022 de Secundaria y el Decreto Foral 68/2022 de Bachillerato, el estudio de la historia foral dota al alumnado navarro de las claves identitarias, jurídicas e institucionales que fundamentan la singularidad de nuestro régimen foral amparado por la Disposición Adicional Primera de la Constitución Española y la LORAFNA (Ley Orgánica 13/1982). En este contexto histórico, el Reino de Navarra medieval constituyó un modelo paradigmático de monarquía pactista en el occidente europeo.`;
+const TOPIC_36_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el estudio de la historia foral en 2.º de ESO e Historia de España en 2.º de Bachillerato desarrolla los saberes básicos y competencias específicas que fundamentan la singularidad institucional de Navarra amparada por la Constitución Española y la LORAFNA (Ley Orgánica 13/1982), en conexión con el ODS 16 (Paz, justicia e instituciones sólidas). En este contexto histórico, el Reino de Navarra medieval constituyó un modelo paradigmático de monarquía pactista en el occidente europeo.`;
 
 const TOPIC_36_BODY = `### 1. DEL REINO DE PAMPLONA AL REINO DE NAVARRA: DINÁMICAS DINÁSTICAS
 El núcleo pamplonés surgido en el siglo IX bajo Íñigo Arista frente a la presión carolingia y andalusí se transformó durante el reinado de Sancho III el Mayor (1004-1035) en la gran potencia hegemónica cristiana peninsular. Tras la separación de Aragón en 1134 con García Ramírez el Restaurador, Sancho VI el Sabio (1150-1194) sustituyó formalmente la titulación de "Rey de Pamplona" por la de "Rey de Navarra" (1162), fijando la red de villas y la frontera territorial ante Castilla y Aragón.
@@ -155,7 +156,7 @@ const TOPIC_36_CONCLUSION = `En el marco curricular navarro (DF 67/2022 y OF 64/
 * Martín Duque, A. J. (2022). *Génesis del Reino de Pamplona y origen de Navarra*. Pamplona: Institución Príncipe de Viana.
 * Miranda García, F. (2021). *La fiscalidad y las finanzas del Reino de Navarra en la Baja Edad Media*. Pamplona: Universidad Pública de Navarra (UPNA).`;
 
-const TOPIC_52_INTRO = `En coherencia con la LOMLOE (Ley Orgánica 3/2020) y los currículos forales (Decreto Foral 67/2022 y Decreto Foral 68/2022), el estudio demográfico dota al alumnado de herramientas sociológicas y cartográficas para interpretar la cohesión territorial y los retos del envejecimiento poblacional, en directa sintonía con el ODS 10 (Reducción de las desigualdades) y el ODS 11 (Ciudades y comunidades sostenibles). Desde esta perspectiva, la población española y navarra ejemplifica la transición hacia un régimen demográfico postindustrial maduro.`;
+const TOPIC_52_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el estudio demográfico en 3.º de ESO y Geografía de 2.º de Bachillerato aborda los saberes básicos y competencias específicas para interpretar la cohesión territorial y los retos del envejecimiento poblacional, en directa sintonía con los Objetivos de Desarrollo Sostenible (ODS 10 y ODS 11). Desde esta perspectiva, la población española y navarra ejemplifica la transición hacia un régimen demográfico postindustrial maduro.`;
 
 const TOPIC_52_BODY = `### 1. EVOLUCIÓN HISTÓRICA Y RÉGIMEN DEMOGRÁFICO ACTUAL
 La población española ha transitado a lo largo del siglo XX desde un régimen demográfico antiguo (alta natalidad y mortalidad) hacia un modelo demográfico moderno caracterizado por:
@@ -239,7 +240,7 @@ export const INITIAL_TOPICS: TopicItem[] = [
     aulaApplication: 'Climogramas comparados: Doneztebe (oceánico), Pamplona (transición) y Tudela (mediterráneo continental).',
     tribunalTip:
       'Aprovecha la misma introducción territorial y cierre GIS que en el Tema 04 para ahorrar tiempo de redacción.',
-    intro: `Conforme al Decreto Foral 67/2022 por el que se establece el currículo de la ESO en Navarra y dentro del bloque de Geografía Física, analizar la dinámica ambiental permite al alumnado interpretar la diversidad de paisajes forales desde la regata del Bidasoa hasta la Ribera del Ebro. En este contexto, el mosaico climático y biogeográfico de la Península Ibérica responde a su posición latitudinal en la zona templada y a la disposición periférica del relieve.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema contribuye a Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato, integrando los saberes básicos climáticos, las competencias específicas sobre sostenibilidad ambiental y los Objetivos de Desarrollo Sostenible (ODS 13 y ODS 15) para interpretar la diversidad de paisajes forales desde la regata del Bidasoa hasta la Ribera del Ebro. En este contexto, el mosaico climático y biogeográfico de la Península Ibérica responde a su posición latitudinal en la zona templada y a la disposición periférica del relieve.`,
     body: `1. FACTORES TERMODINÁMICOS Y GEOGRÁFICOS DEL CLIMA
 La circulación general atmosférica (Corriente en Chorro o Jet Stream) y los centros de acción (Anticiclón de las Azores y borrascas del frente polar) regulan la alternancia estacional. La altitud del Pirineo y el efecto Foehn generan fuertes gradientes pluviométricos en menos de 120 km dentro de Navarra.
 
@@ -412,7 +413,7 @@ La circulación general atmosférica (Corriente en Chorro o Jet Stream) y los ce
     normativaCode: 'DF 67/2022 · ODS 13 y 15',
     aulaApplication: 'Comparativa global-local: desiertos fríos/cálidos frente a Bardenas Reales (Reserva de la Biosfera).',
     tribunalTip: 'Enlaza los biomas mundiales con la Reserva de la Biosfera de Bardenas Reales y el hayedo de Irati.',
-    intro: `Conforme al Decreto Foral 67/2022 en el bloque de Geografía Física, el análisis comparativo a escala global-local permite al alumnado comprender la fragilidad y conservación de los ecosistemas navarros. Desde este enfoque, los grandes biomas terrestres reflejan la interacción zonal entre radiación solar, circulación atmosférica y cobertura vegetal.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el desarrollo de los saberes básicos y competencias específicas en Geografía e Historia (1.º y 3.º de ESO) y Geografía (2.º de Bachillerato) permite al alumnado comprender la fragilidad y conservación de los ecosistemas navarros en sintonía con los Objetivos de Desarrollo Sostenible (ODS 13 y ODS 15). Desde este enfoque, los grandes biomas terrestres reflejan la interacción zonal entre radiación solar, circulación atmosférica y cobertura vegetal.`,
     body: `1. ZONA CÁLIDA, TEMPLADA Y FRÍA
 Selva ecuatorial, sabana, desiertos subtropicales, bosque caducifolio, mediterráneo, taiga y tundra.
 
@@ -439,7 +440,7 @@ Protección de ecosistemas representativos: Irati (bosque templado), Bardenas (e
     normativaCode: 'DF 67/2022 · Desarrollo Sostenible',
     aulaApplication: 'Regadío de la Ribera (huerta de Tudela) frente a policultivo atlántico de Baztan.',
     tribunalTip: 'Distingue claramente la PAC actual y las Denominaciones de Origen navarras (DO Navarra, Espárrago, Idiazabal).',
-    intro: `De acuerdo con el Decreto Foral 67/2022 en el bloque de Geografía Humana, la coexistencia en Navarra de la vertiente húmeda atlántica y la Ribera mediterránea ofrece un marco idóneo para la comprensión competencial de la sostenibilidad territorial. En este contexto, los paisajes agrarios constituyen la síntesis histórica entre las condiciones físicas del medio y las estructuras socioeconómicas del mundo rural.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema trabaja los saberes básicos y competencias específicas del espacio rural en 3.º de ESO y Geografía de 2.º de Bachillerato, promoviendo la comprensión de la sostenibilidad territorial y los Objetivos de Desarrollo Sostenible (ODS 2 y ODS 15). En este contexto, los paisajes agrarios constituyen la síntesis histórica entre las condiciones físicas del medio y las estructuras socioeconómicas del mundo rural.`,
     body: `1. FACTORES FÍSICOS Y HUMANOS DEL ESPACIO AGRARIO
 Estructura de la propiedad (minifundio norteño frente a explotaciones medias del Ebro) y Política Agraria Común (PAC 2023-2027).
 
@@ -466,7 +467,7 @@ Paisaje atlántico (ganadería extensiva en Baztan-Bidasoa), paisaje mediterrán
     normativaCode: 'DF 67/2022 · Agenda Urbana',
     aulaApplication: 'Plano urbano de Pamplona: Casco Antiguo medieval, Ensanches de Cortázar y Mendillorri/Ripagaina.',
     tribunalTip: 'Usar el plano histórico de Pamplona (Ciudadela, I y II Ensanche) demuestra dominio de la realidad foral.',
-    intro: `El currículo foral (DF 67/2022) promueve la lectura crítica de los espacios humanizados como ámbitos de convivencia, movilidad y sostenibilidad. Partiendo de este encuadre, el fenómeno urbano concentra los mayores flujos de población, innovación y consumo energético del mundo contemporáneo.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema desarrolla los saberes básicos y competencias específicas sobre los espacios urbanos en 3.º de ESO y Geografía de 2.º de Bachillerato, fomentando la lectura crítica de la movilidad y los Objetivos de Desarrollo Sostenible (ODS 11). Partiendo de este encuadre, el fenómeno urbano concentra los mayores flujos de población, innovación y consumo energético del mundo contemporáneo.`,
     body: `1. MORFOLOGÍA URBANA Y PLANOS HISTÓRICOS
 Plano irregular medieval, ortogonal de los Ensanches decimonónicos y áreas periurbanas actuales. Caso de Pamplona: Casco Antiguo, Primer y Segundo Ensanche y ecociudades periféricas.
 
@@ -493,7 +494,7 @@ Eje del Ebro y área metropolitana de la Comarca de Pamplona (Mancomunidad y tra
     normativaCode: 'DF 67/2022 · Patrimonio Histórico',
     aulaApplication: 'Yacimientos romanos en Navarra: Pompaelo, Andelo (Mendigorría), Santa Criz (Eslava) y Los Bañales.',
     tribunalTip: 'Citar la Mano de Irulegi y la ciudad romana de Andelo aporta rigor y actualidad arqueológica navarra.',
-    intro: `Conforme a los saberes históricos del Decreto Foral 67/2022, el estudio del patrimonio arqueológico y documental navarro permite conectar los procesos generales de la Antigüedad con el territorio de los antiguos vascones. Así, el tránsito de las culturas prerromanas hacia la integración en el orbe romano supuso la primera gran articulación jurídica, lingüística y urbana de la Península Ibérica.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el estudio de los saberes básicos y competencias específicas sobre el patrimonio arqueológico y documental en 1.º de ESO e Historia de España en 2.º de Bachillerato conecta los procesos de la Antigüedad con el territorio de los antiguos vascones y los Objetivos de Desarrollo Sostenible (ODS 11 y ODS 16). Así, el tránsito de las culturas prerromanas hacia la integración en el orbe romano supuso la primera gran articulación jurídica, lingüística y urbana de la Península Ibérica.`,
     body: `1. PUEBLOS PRERROMANOS Y EL ÁREA VASCONA
 Íberos, celtas, celtíberos y vascones (testimonios epigráficos como la Mano de Irulegi).
 
@@ -520,7 +521,7 @@ Fundación de Pompaelo (75-74 a.C.), calzadas (iter XXXIV), red hidráulica de A
     normativaCode: 'DF 67/2022 · Edad Media',
     aulaApplication: 'Camino de Santiago Francés por Navarra (Roncesvalles, Puente la Reina, Estella) y cartas pueblas.',
     tribunalTip: 'Conecta los burgos de francos de Estella y Pamplona con el Tema 36.',
-    intro: `En coherencia con el Decreto Foral 67/2022 en el bloque de Historia Medieval, el análisis del legado institucional y jacobeo en Navarra permite comprender la vertebración europea del territorio. En este marco, la génesis y expansión de los núcleos cristianos peninsulares entre los siglos VIII y XIII configuró la pluralidad política e institucional de la España medieval.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el análisis de los saberes básicos y competencias específicas sobre el legado institucional y jacobeo en 2.º de ESO e Historia de España en 2.º de Bachillerato permite comprender la vertebración europea del territorio navarro en conexión con los Objetivos de Desarrollo Sostenible (ODS 4 y ODS 16). En este marco, la génesis y expansión de los núcleos cristianos peninsulares entre los siglos VIII y XIII configuró la pluralidad política e institucional de la España medieval.`,
     body: `1. NÚCLEOS OCCIDENTALES Y PIRENAICOS
 Asturias-León, Castilla, Aragón, Condados Catalanes y Reino de Pamplona (Íñigo Arista y Sancho Garcés III).
 
@@ -547,7 +548,7 @@ Presura, concejos y fueros de francos (Fuero de Jaca aplicado a Estella y Burgo 
     normativaCode: 'DF 67/2022 · Edad Moderna',
     aulaApplication: 'La incorporación de Navarra a la Corona de Castilla (1512-1515) y el mantenimiento del Virreinato y las Cortes.',
     tribunalTip: 'Matiza la condición de "reino separado e incorporado aeque principaliter" tras 1515.',
-    intro: `Siguiendo los criterios del Decreto Foral 67/2022 en el bloque de Historia Moderna, el estudio de las instituciones territoriales permite al alumnado entender la articulación plural de las monarquías europeas y el estatuto foral navarro. Desde esta base, la Monarquía Compuesta bajo los Austrias Mayores supuso el apogeo geopolítico hispánico junto a complejos equilibrios internos.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el estudio de los saberes básicos y competencias específicas sobre las monarquías modernas en 3.º de ESO e Historia de España en 2.º de Bachillerato permite al alumnado entender la articulación plural del estatuto foral navarro en consonancia con los Objetivos de Desarrollo Sostenible (ODS 16). Desde esta base, la Monarquía Compuesta bajo los Austrias Mayores supuso el apogeo geopolítico hispánico junto a complejos equilibrios internos.`,
     body: `1. POLÍTICA INTERIOR Y MODELO POLISINODIAL
 Comunidades, Germanías y sistema de Consejos. En Navarra: asedio de Pamplona (1521), batalla de Noáin y respeto a los Fueros bajo la figura del Virrey.
 
@@ -574,7 +575,7 @@ Hegemonía frente a Francia, Imperio Otomano, protestantismo alemán y sublevaci
     normativaCode: 'DF 67/2022 · Patrimonio Foral',
     aulaApplication: 'Románico jacobeo navarro (San Martín de Unx, Torres del Río, Eunate, Leyre) y Catedral gótica de Pamplona.',
     tribunalTip: 'Relaciona directamente el claustro de la Catedral de Pamplona con el reinado de Carlos III (Tema 36).',
-    intro: `De acuerdo con el Decreto Foral 67/2022 en el bloque de Historia del Arte y Patrimonio Foral, el análisis iconográfico y arquitectónico del patrimonio cercano fomenta la sensibilidad estética y su conservación. En este marco, los estilos románico y gótico constituyen la expresión plástica de la cristiandad medieval en su tránsito hacia el auge urbano y burgués.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el desarrollo de los saberes básicos y competencias específicas en Geografía e Historia (2.º de ESO) e Historia del Arte (2.º de Bachillerato) fomenta la sensibilidad estética y la salvaguarda del patrimonio foral en sintonía con los Objetivos de Desarrollo Sostenible (ODS 11). En este marco, los estilos románico y gótico constituyen la expresión plástica de la cristiandad medieval en su tránsito hacia el auge urbano y burgués.`,
     body: `1. ARQUITECTURA Y ESCULTURA ROMÁNICA
 Bóveda de cañón, arcos de medio punto y función didáctica de las portadas. En Navarra: Monasterio de Leyre, San Miguel de Estella y Santa María de Eunate.
 
@@ -601,7 +602,7 @@ Arco apuntado, bóveda de crucería y arbotantes. En Navarra: Catedral de Santa 
     normativaCode: 'LORAFNA + Ley Paccionada 1841',
     aulaApplication: 'Las Guerras Carlistas en Navarra y la Ley Paccionada de 1841 (paso de Reino a Provincia Foral).',
     tribunalTip: 'Citar la Ley de Modificación de Fueros de 1841 (Ley Paccionada) es imprescindible en Navarra.',
-    intro: `En el marco del Decreto Foral 67/2022 y los antecedentes constitucionales de la LORAFNA, el estudio de la contemporaneidad en Navarra permite comprender la evolución hacia el pactismo y el autogobierno actual. Bajo esta premisa, el desmantelamiento del Antiguo Régimen y la edificación del Estado Liberal español estuvieron marcados por la tensión entre centralismo y pervivencia foral.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, el estudio de los saberes básicos y competencias específicas en 4.º de ESO, Historia del Mundo Contemporáneo en 1.º de Bachillerato e Historia de España en 2.º de Bachillerato permite comprender los antecedentes de la LORAFNA y los Objetivos de Desarrollo Sostenible (ODS 16). Bajo esta premisa, el desmantelamiento del Antiguo Régimen y la edificación del Estado Liberal español estuvieron marcados por la tensión entre centralismo y pervivencia foral.`,
     body: `1. REGENCIAS, CARLISMO Y DESAMORTIZACIÓN
 Primera Guerra Carlista en el frente norte (Zumalacárregui, Convenio de Vergara 1839) y desamortizaciones de Mendizábal y Madoz.
 
@@ -628,7 +629,7 @@ Transformación de Reino en Provincia Foral manteniendo autonomía fiscal (Conve
     normativaCode: 'DF 67/2022 · Historia Contemporánea',
     aulaApplication: 'La Gamazada (1893-1894) como movilización foral navarra en defensa del Convenio Económico.',
     tribunalTip: 'Mencionar La Gamazada de 1893 conecta brillantemente la historia nacional con la memoria cívica navarra.',
-    intro: `Conforme al Decreto Foral 67/2022 en el bloque de Historia Contemporánea, el análisis de la participación política y la defensa del Convenio Económico aporta conciencia ciudadana al alumnado navarro. Desde este enfoque, el sistema político de la Restauración ideado por Cánovas del Castillo garantizó cinco décadas de estabilidad formal mediante el turnismo bipartidista.`,
+    intro: `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, este tema desarrolla los saberes básicos y competencias específicas de Historia Contemporánea en 4.º de ESO y 2.º de Bachillerato, fortaleciendo la conciencia ciudadana y los Objetivos de Desarrollo Sostenible (ODS 10 y ODS 16) a partir de la defensa del Convenio Económico navarro. Desde este enfoque, el sistema político de la Restauración ideado por Cánovas del Castillo garantizó cinco décadas de estabilidad formal mediante el turnismo bipartidista.`,
     body: `1. CONSTITUCIÓN DE 1876 Y TURNISMO
 Alternancia entre el Partido Conservador y el Partido Liberal; crisis del 98 y regeneracionismo.
 
@@ -658,6 +659,12 @@ const RAW_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((boe, idx
       ...existing,
       title: boe.title,
       block: boe.block,
+      intro: ensureLegislativeIntro(existing.intro, {
+        number: num,
+        title: boe.title,
+        block: boe.block,
+        hasBodyContent: Boolean(existing.body?.trim()),
+      }),
     };
   }
 
@@ -675,7 +682,7 @@ const RAW_INITIAL_TOPICS: TopicItem[] = BOE_226_GEOGRAFIA_HISTORIA.map((boe, idx
     normativaCode: 'DF 67/2022 · Currículo CFN',
     aulaApplication: `Situación de Aprendizaje contextualizada en Navarra para el bloque de ${boe.block} (DF 67/2022).`,
     tribunalTip: `Vincula los saberes básicos de ${boe.block} con el entorno foral de Navarra y principios DUA (DF 72/2021).`,
-    intro: `Conforme al Decreto Foral 67/2022 y la LOMLOE, el desarrollo del bloque de ${boe.block} en Educación Secundaria y Bachillerato en Navarra impulsa las competencias clave y el pensamiento histórico-geográfico riguroso. Dentro de este marco, el estudio de "${boe.title}" constituye un eje curricular esencial.`,
+    intro: `${buildDefaultLegislativeIntroHtml({ number: num, title: boe.title, block: boe.block })}<p>Dentro de este marco curricular, el estudio de "${boe.title}" constituye un eje esencial del temario oficial de Secundaria.</p>`,
     body: `1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrollo sistemático y fundamentado de los epígrafes clave de ${boe.title}.\n\n2. ANÁLISIS ESPECÍFICO Y DIMENSIÓN NAVARRA\nArticulación peninsular y proyección directa en la realidad socio-espacial e histórica de la Comunidad Foral de Navarra.`,
     conclusion: `En el marco curricular navarro (DF 67/2022 y OF 64/2022), este tema se plasma en una Situación de Aprendizaje inclusiva (DF 72/2021) orientada a la evaluación formativa y competencial.`,
     mnemonics: [

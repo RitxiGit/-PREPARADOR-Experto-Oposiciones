@@ -40,7 +40,7 @@ import {
   ensureTopicVersions,
   formatExactTimestamp,
 } from './utils/versionHistory';
-import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from './utils/topicHelpers';
+import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from './utils/topicHelpers';
 
 const LOCAL_STORAGE_KEY = 'oponavarra_studio_state_v1';
 const LEGACY_PROFILE_STORAGE_KEY = 'oponavarra_studio_state_usuario-1';
@@ -364,11 +364,14 @@ function sanitizeTopicItem(
       ? raw.editorFontSize
       : fb?.editorFontSize;
 
+  const resolvedTitle = asSafeString(raw.title).trim() || fb?.title || `Tema ${numStr}`;
+  const resolvedBlock = asSafeString(raw.block).trim() || fb?.block || 'Bloque General';
+
   const safeTopic: TopicItem = {
     id: asSafeString(raw.id).trim() || fb?.id || `tema-${numStr}-${idx}`,
     number: numStr,
-    title: asSafeString(raw.title).trim() || fb?.title || `Tema ${numStr}`,
-    block: asSafeString(raw.block).trim() || fb?.block || 'Bloque General',
+    title: resolvedTitle,
+    block: resolvedBlock,
     status,
     synergyWith: typeof raw.synergyWith === 'string' ? raw.synergyWith : fb?.synergyWith ?? null,
     synergyLabel: typeof raw.synergyLabel === 'string' ? raw.synergyLabel : fb?.synergyLabel ?? null,
@@ -391,11 +394,22 @@ function sanitizeTopicItem(
 
       const rawIntro = isShortObsoleteStub ? (fb?.intro ?? '') : asSafeString(raw.intro, fb?.intro ?? '');
       const cleanedIntro = cleanTopicContentArtifacts(rawIntro);
-      const orderedIntro = reorderIntroReusableFirst(cleanedIntro);
+      const reorderedIntro = reorderIntroReusableFirst(cleanedIntro);
       const rawBody = isShortObsoleteStub ? (fb?.body ?? '') : asSafeString(raw.body, fb?.body ?? '');
       const safeBody = cleanTopicContentArtifacts(rawBody);
       const rawConclusion = isShortObsoleteStub ? (fb?.conclusion ?? '') : asSafeString(raw.conclusion, fb?.conclusion ?? '');
       const safeConclusion = cleanTopicContentArtifacts(rawConclusion);
+      const hasAnyDevelopedBody = Boolean(
+        stripHtmlToPlainText(safeBody).trim() ||
+          stripHtmlToPlainText(asSafeString(raw.jsonContent)).trim() ||
+          stripHtmlToPlainText(safeConclusion).trim()
+      );
+      const orderedIntro = ensureLegislativeIntro(reorderedIntro, {
+        number: numStr,
+        title: resolvedTitle,
+        block: resolvedBlock,
+        hasBodyContent: hasAnyDevelopedBody,
+      });
       const existingVersions = Array.isArray(raw.versions)
         ? ([...(raw.versions as NonNullable<TopicItem['versions']>)] as NonNullable<TopicItem['versions']>)
         : fb?.versions

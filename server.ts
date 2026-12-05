@@ -79,13 +79,21 @@ function sanitizeConfigForModel(
 ): GenerateContentParameters['config'] {
   if (!config) return config;
   const isGemini3Or4 = /^gemini-[34]/.test(model);
-  if (isGemini3Or4) return config;
   const rest = { ...config };
-  delete rest.thinkingConfig;
+  if (!isGemini3Or4) {
+    delete rest.thinkingConfig;
+  }
+  if (/^gemini-4-/.test(model)) {
+    delete rest.temperature;
+    delete rest.topP;
+    delete rest.topK;
+    delete rest.candidateCount;
+  }
   return rest;
 }
 
-const DEFAULT_AI_MODEL = 'gemini-2.5-flash';
+const DEFAULT_AI_MODEL = 'gemini-4-hydrogen';
+const DEFAULT_FALLBACK_AI_MODEL = 'gemini-3.1-flash-lite';
 const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 8000];
 
 function buildCanonicalNormativaReference(
@@ -123,7 +131,7 @@ async function generateContentWithRetry(
   options?: RetryOptions
 ): Promise<GenerateContentResponse> {
   const primaryModel = params.model ?? DEFAULT_AI_MODEL;
-  const fallbackModel = options?.fallbackModel ?? DEFAULT_AI_MODEL;
+  const fallbackModel = options?.fallbackModel ?? DEFAULT_FALLBACK_AI_MODEL;
   const retryDelaysMs = options?.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
 
   const attemptPlan: Array<{ model: string; delayAfterFailMs: number }> = [];
@@ -144,8 +152,16 @@ async function generateContentWithRetry(
     } catch (err: unknown) {
       lastError = err;
       const isLast = i === attemptPlan.length - 1;
-      if (!isRetryableGeminiError(err) || isLast) {
+      const isModelNotFound =
+        /\b404\b|NOT_FOUND/i.test(err instanceof Error ? err.message : String(err)) &&
+        model !== fallbackModel;
+      if ((!isRetryableGeminiError(err) && !isModelNotFound) || isLast) {
         throw err;
+      }
+      if (isModelNotFound) {
+        // Jump straight to fallback model if primary model returns 404
+        i = attemptPlan.length - 2;
+        continue;
       }
       if (delayAfterFailMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, delayAfterFailMs));
@@ -1049,7 +1065,8 @@ Analiza el documento adjunto ("${fileName ?? 'Tema.pdf'}") y genera exclusivamen
         boxInstruction = `Actúa como editor experto en materiales didácticos y temarios de oposiciones de Secundaria (Geografía e Historia).
 Extrae y maqueta el texto íntegro, SIN RESUMIR NI ELIMINAR información, ejemplos, datos numéricos ni referencias, correspondiente al apartado de INTRODUCCIÓN del documento adjunto ("${fileName ?? 'Tema.pdf'}"): desde el inicio de la introducción hasta justo antes del epígrafe "1." (o los apartados introductorios iniciales antes del núcleo central).
 REGLAS ESTRICTAS:
-- Si el apartado incluye un bloque o párrafo de encuadre curricular/normativo reutilizable para otros temas (por ejemplo, referencias a Real Decreto, Decreto Foral, LOMLOE, currículo de ESO/Bachillerato o asignaturas a las que contribuye el tema), colócalo SIEMPRE AL PRINCIPIO de la Caja 1 en su propio párrafo <p>...</p>, y coloca justo después el resto de la introducción específica del tema.
+- Si el apartado incluye un bloque o párrafo de encuadre curricular/normativo reutilizable para otros temas (por ejemplo, referencias a Real Decreto, Decreto Foral, LOMLOE, currículo de ESO/Bachillerato o asignaturas a las que contribuye el tema), colócalo SIEMPRE AL PRINCIPIO de la Caja 1 en su propio párrafo <p>...</p>, actualizando la normativa a LOMLOE (Ley Orgánica 3/2020), Real Decreto 217/2022 (ESO), Real Decreto 243/2022 (Bachillerato), Decreto Foral 67/2022 y Decreto Foral 68/2022 en Navarra, y coloca justo después el resto de la introducción específica del tema.
+- Si el documento adjunto NO incluye ningún encuadre normativo inicial, antepón obligatoriamente al principio de la Caja 1 un párrafo con la fórmula: "De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022..." vinculándolo con las asignaturas, cursos, saberes básicos, recursos didácticos, competencias y ODS correspondientes, manteniendo íntegro a continuación todo el texto introductorio original del documento.
 - Corrige únicamente erratas tipográficas evidentes y elimina cabeceras repetidas de página y pies de página (copyright, ISBN, números de página).
 - Usa HTML limpio: <h3>/<h4> para subtítulos (SIN poner "INTRODUCCIÓN"), <p> para párrafos, <ul>/<li> para enumeraciones y <blockquote> para destacar el esquema inicial (poniendo CADA punto 1., 1.1., 1.2., 2. en su propio <p>...</p> separado) o definiciones fundamentales.
 ${EXPERT_BOLD_ITALIC_RULES}
@@ -1208,7 +1225,11 @@ INSTRUCCIONES DE FORMATO Y CONTENIDO PARA LAS 4 CAJAS:
 - Usa HTML limpio y válido compatible con editor enriquecido (<p>, <h3>, <h4>, <blockquote>, <table>, <strong>, <em>, <ul>, <li>) en caja1, caja2 y caja3.
 ${EXPERT_BOLD_ITALIC_RULES}
 - No uses Markdown (** ni ##), usa solo HTML limpio.
-1. caja1 (Caja 1 - Introducción, ~110 palabras): Coloca SIEMPRE AL PRINCIPIO el párrafo reutilizable común para otros temas del bloque "${block ?? 'Geografía e Historia'}" (encuadre curricular en la LOMLOE —Ley Orgánica 3/2020—, RD 217/2022, RD 243/2022, Decreto Foral 67/2022 de ESO y Decreto Foral 68/2022 de Bachillerato en Navarra, saberes básicos, competencias específicas y Objetivos de Desarrollo Sostenible —ODS—), y a continuación la introducción específica y esquema inicial breve (destacado en <blockquote> si procede).
+1. caja1 (Caja 1 - Introducción, ~350-450 palabras si hay espacio o síntesis proporcional manteniendo los 4 bloques obligatorios):
+   - Párrafo 1 (SIEMPRE AL INICIO): Inicia obligatoriamente con la fórmula normativa actualizada de Navarra: "De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, que establecen el currículo en la Educación Secundaria Obligatoria y en el Bachillerato, este tema contribuye al desarrollo de las asignaturas de [materias y cursos exactos de ESO y Bachillerato]..." vinculándolo con saberes básicos, recursos didácticos en el aula, competencias específicas, valores cívicos y ODS.
+   - Párrafo 2: Justificación y marco disciplinar riguroso (núcleo conceptual, cronología y alcance).
+   - Párrafo 3: Propósito expositivo ("A lo largo de este tema...").
+   - Bloque 4: Cierra con "El desarrollo de este tema seguirá el siguiente esquema:" seguido del índice numerado completo dentro de <blockquote> (con cada apartado 1., 1.1., 2. en su propio <p>...</p>).
 2. caja2 (Caja 2 - Desarrollo y Núcleo Científico, ~490 palabras): Exposición científica rigurosa estructurada en epígrafes y subepígrafes claros (<h3>1. ...</h3>, <h4>1.1. ...</h4>, <p>...</p>, <ul><li>...</li></ul>, <blockquote> para definiciones clave o citas) sintetizando con fidelidad las fuentes adjuntas y añadiendo una breve <table> resumen cronológico (Año | Hito / Norma | Aspecto clave) al final de un epígrafe solo si concentra múltiples cumbres, tratados o normas.
 3. caja3 (Caja 3 - Conclusión y Trasposición Didáctica en Navarra, ~130 palabras): Síntesis de cierre y aplicación práctica al aula navarra mediante una Situación de Aprendizaje competencial (DF 67/2022 y DF 68/2022), saberes básicos, competencias específicas, ODS, criterios de evaluación formativa (OF 64/2022) y medidas de inclusión y DUA (DF 72/2021).
 4. caja4 (Caja 4 - Reglas Mnemotécnicas): 2 o 3 reglas mnemotécnicas, acrónimos o esquemas mentales de emergencia muy útiles para recordar la estructura del tema durante el examen.
@@ -1292,6 +1313,86 @@ ${EXPERT_BOLD_ITALIC_RULES}
         error,
         'Error al generar el desarrollo completo del tema con Gemini.',
         '/api/gemini/overwrite-topic-ai'
+      );
+    }
+  });
+
+  app.post('/api/gemini/generate-intro-lomloe', async (req, res) => {
+    try {
+      const { topicNumber, topicTitle, block, existingBody, existingIntro } = req.body ?? {};
+      if (!topicTitle) {
+        res.status(400).json({ error: 'Falta el título oficial del tema.' });
+        return;
+      }
+
+      const ai = getAiClient();
+      const bodySnippet =
+        typeof existingBody === 'string' && existingBody.trim()
+          ? `\n\nDESARROLLO ACTUAL DEL TEMA (ÚSALO PARA ALINEAR EL ESQUEMA NUMERADO DEL BLOQUE 4 CON LOS EPÍGRAFES REALES):\n${existingBody.trim().slice(0, 18000)}`
+          : '';
+      const introSnippet =
+        typeof existingIntro === 'string' && existingIntro.trim()
+          ? `\n\nTEXTO INTRODUCTORIO PREVIO DEL TEMA (SI APORTA CONTEXTO O ESQUEMA):\n${existingIntro.trim().slice(0, 6000)}`
+          : '';
+
+      const prompt = `# ROL Y OBJETIVO
+Eres un preparador experto de oposiciones de Secundaria de Geografía e Historia en la Comunidad Foral de Navarra. Tu única tarea es redactar la Caja 1 (apartado 1. INTRODUCCIÓN) para el tema indicado, replicando exactamente el estilo, rigor académico y estructura normativa de los temas modelo de referencia (LOMLOE Navarra).
+
+DATOS DEL TEMA:
+- TEMA ${topicNumber ?? ''}: ${topicTitle}
+- Bloque: ${block ?? 'Geografía e Historia'}
+- Normativa: Decreto Foral 67/2022 y Decreto Foral 68/2022${bodySnippet}${introSnippet}
+
+# ESTRUCTURA OBLIGATORIA DE LA INTRODUCCIÓN (EN HTML LIMPIO SIN TÍTULOS DE SECCIÓN NI REPETIR EL TÍTULO DEL TEMA)
+Redacta exclusivamente los siguientes 4 bloques en este orden estricto, sin añadir epígrafes internos dentro de la introducción ni repetir "TEMA X" ni "1. INTRODUCCIÓN" (pues ya aparecen en el encabezado del editor):
+
+1. Párrafo 1 (<p>...</p>): Encuadre Legislativo y Relación Curricular (SIEMPRE AL INICIO):
+   - Inicia obligatoriamente con la fórmula normativa actualizada de Navarra: "De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, que establecen el currículo en la Educación Secundaria Obligatoria y en el Bachillerato, este tema contribuye al desarrollo de las asignaturas de [indicar materias y cursos exactos donde se imparte: ej. Geografía e Historia en 1.º/2.º/3.º/4.º de ESO, Geografía en 2.º de Bachillerato, Historia de España en 2.º de Bachillerato, Historia del Mundo Contemporáneo en 1.º de Bachillerato o Historia del Arte en 2.º de Bachillerato]."
+   - Desarrolla inmediatamente cómo se vincula el tema con el currículo: qué nociones o saberes básicos trabaja, en qué curso se aborda con mayor profundidad, qué recursos didácticos o actividades permiten trabajarlo en el aula (mapas, fuentes históricas, obras de arte, prensa, TIC, SITNA/IDENA) y su conexión con las competencias específicas, los valores cívicos y los Objetivos de Desarrollo Sostenible (ODS).
+
+2. Párrafo 2 (<p>...</p>): Justificación y Marco Disciplinar:
+   - Explica de forma rigurosa y sintética el núcleo conceptual, histórico o geográfico del tema, delimitando su cronología, alcance y relevancia dentro de la disciplina.
+
+3. Párrafo 3 (<p>...</p>): Propósito y Estructura del Tema:
+   - Breve párrafo expositivo que anuncia los objetivos que se van a abordar a lo largo del desarrollo (ej. "A lo largo de este tema realizaremos una aproximación a..., analizaremos..., y finalizaremos nuestra exposición mostrando...").
+
+4. Bloque 4 (<p>El desarrollo de este tema seguirá el siguiente esquema:</p> seguido de <blockquote> con cada punto numerado en su propio <p>...</p>):
+   - Concluye la introducción con la frase exacta en su propio <p>: "El desarrollo de este tema seguirá el siguiente esquema:"
+   - A continuación incluye un <blockquote> donde CADA epígrafe y subepígrafe numerado completo (1., 1.1., 1.2., 2., etc., incluyendo un último epígrafe de didáctica/recursos si el tema es de Geografía) esté en su propio <p>...</p>.
+
+# REGLAS DE ESTILO Y FORMATO HTML
+- Extensión: Entre 350 y 450 palabras en total.
+- Tono: Formal, académico, fluido y directo, redactado en prosa cohesionada (sin listas con viñetas <ul>, excepto el esquema final numerado en <blockquote>).
+${EXPERT_BOLD_ITALIC_RULES}
+- Devuelve únicamente HTML limpio (<p>, <blockquote>, <strong>, <em>) sin Markdown (** ni ##) ni comentarios adicionales.`;
+
+      const response = await generateContentWithRetry(ai, {
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              caja1: {
+                type: Type.STRING,
+                description: 'Contenido HTML limpio completo de la Introducción (350-450 palabras, 4 bloques).',
+              },
+            },
+            required: ['caja1'],
+          },
+        },
+      });
+
+      const parsed = parseCleanGeminiJson<{ caja1?: string; intro?: string }>(response.text);
+      res.json({
+        caja1: String(parsed.caja1 ?? parsed.intro ?? ''),
+      });
+    } catch (error: unknown) {
+      sendGeminiErrorResponse(
+        res,
+        error,
+        'Error al generar la introducción normativa LOMLOE con Gemini.',
+        '/api/gemini/generate-intro-lomloe'
       );
     }
   });

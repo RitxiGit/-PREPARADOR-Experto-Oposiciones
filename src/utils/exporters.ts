@@ -2,7 +2,7 @@ import { jsPDF } from 'jspdf';
 import JSZip from 'jszip';
 import type { TopicItem } from '../types';
 import { stripHtmlToPlainText } from './richText';
-import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from './topicHelpers';
+import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from './topicHelpers';
 
 function escapeXml(value: string): string {
   return value
@@ -362,11 +362,19 @@ export async function downloadTopicAsDocx(topic: TopicItem, specialtyLabel: stri
 </Relationships>`
   );
 
-  const safeIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
   const rawBody = stripHtmlToPlainText(topic.body).trim()
     ? topic.body
     : topic.jsonContent ?? '';
   const effectiveBody = cleanTopicContentArtifacts(rawBody);
+  const safeIntro = ensureLegislativeIntro(
+    reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro)),
+    {
+      number: topic.number,
+      title: topic.title,
+      block: topic.block,
+      hasBodyContent: Boolean(stripHtmlToPlainText(effectiveBody).trim()),
+    }
+  );
   const safeConclusion = cleanTopicContentArtifacts(topic.conclusion);
 
   const paragraphs: string[] = [
@@ -909,11 +917,19 @@ function createPdfWriter(footerPrefix: string) {
 }
 
 export function downloadTopicAsPdf(topic: TopicItem, specialtyLabel: string): void {
-  const safeIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
   const rawBody = stripHtmlToPlainText(topic.body).trim()
     ? topic.body
     : topic.jsonContent ?? '';
   const effectiveBody = cleanTopicContentArtifacts(rawBody);
+  const safeIntro = ensureLegislativeIntro(
+    reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro)),
+    {
+      number: topic.number,
+      title: topic.title,
+      block: topic.block,
+      hasBodyContent: Boolean(stripHtmlToPlainText(effectiveBody).trim()),
+    }
+  );
   const safeConclusion = cleanTopicContentArtifacts(topic.conclusion);
 
   const pdf = createPdfWriter(`OpoNavarra Studio · Tema ${topic.number}`);

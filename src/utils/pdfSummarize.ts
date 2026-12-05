@@ -629,3 +629,20 @@ export async function polishDictationWithAi(params: {
     'No se pudo redactar el dictado con IA.'
   );
 }
+
+export async function generateIntroLomloeWithAi(params: {
+  topicNumber: string;
+  topicTitle: string;
+  block: string;
+  existingBody?: string;
+  existingIntro?: string;
+}): Promise<{ intro: string }> {
+  const res = await safePostApiJson<{ caja1?: string }>(
+    '/api/gemini/generate-intro-lomloe',
+    params,
+    'No se pudo generar la introducción normativa LOMLOE con IA.'
+  );
+  return {
+    intro: String(res.caja1 ?? '').trim(),
+  };
+}

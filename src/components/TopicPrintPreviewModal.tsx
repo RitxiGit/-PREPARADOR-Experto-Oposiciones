@@ -5,7 +5,7 @@ import type { SpecialtyId, TopicItem } from '../types';
 import { downloadTopicAsPdf } from '../utils/exporters';
 import { countWords } from '../utils/probability';
 import { SafeRichTextView, stripHtmlToPlainText } from '../utils/richText';
-import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from '../utils/topicHelpers';
+import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from '../utils/topicHelpers';
 
 interface TopicPrintPreviewModalProps {
   topic: TopicItem;
@@ -21,11 +21,19 @@ export const TopicPrintPreviewModal: React.FC<TopicPrintPreviewModalProps> = ({
   const [downloaded, setDownloaded] = useState(false);
 
   const specialtyObj = SPECIALTIES.find((s) => s.id === specialty) ?? SPECIALTIES[0];
-  const safeIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
   const rawBody = stripHtmlToPlainText(topic.body).trim()
     ? topic.body
     : topic.jsonContent ?? '';
   const effectiveBody = cleanTopicContentArtifacts(rawBody);
+  const safeIntro = ensureLegislativeIntro(
+    reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro)),
+    {
+      number: topic.number,
+      title: topic.title,
+      block: topic.block,
+      hasBodyContent: Boolean(stripHtmlToPlainText(effectiveBody).trim()),
+    }
+  );
   const safeConclusion = cleanTopicContentArtifacts(topic.conclusion);
   const hasIntro = stripHtmlToPlainText(safeIntro).trim().length > 0;
   const hasBody = stripHtmlToPlainText(effectiveBody).trim().length > 0;

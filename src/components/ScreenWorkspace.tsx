@@ -59,7 +59,7 @@ import {
   formatExactTimestamp,
   parseVersionMeta,
 } from '../utils/versionHistory';
-import { cleanTopicContentArtifacts, hasCurricularIntro, reorderIntroReusableFirst } from '../utils/topicHelpers';
+import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from '../utils/topicHelpers';
 import {
   appendDictatedContentToEditorValue,
   type SpeechRate,
@@ -181,9 +181,22 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
   // Aplicar actualización quirúrgica y maquetación directamente en el texto mostrado si procede
   useEffect(() => {
-    const nextIntro = reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro));
     const nextBody = cleanTopicContentArtifacts(topic.body);
     const nextConclusion = cleanTopicContentArtifacts(topic.conclusion);
+    const hasAnyDevelopedBody = Boolean(
+      stripHtmlToPlainText(nextBody).trim() ||
+        stripHtmlToPlainText(topic.jsonContent ?? '').trim() ||
+        stripHtmlToPlainText(nextConclusion).trim()
+    );
+    const nextIntro = ensureLegislativeIntro(
+      reorderIntroReusableFirst(cleanTopicContentArtifacts(topic.intro)),
+      {
+        number: topic.number,
+        title: topic.title,
+        block: topic.block,
+        hasBodyContent: hasAnyDevelopedBody,
+      }
+    );
     if (
       nextIntro !== topic.intro ||
       nextBody !== topic.body ||
@@ -487,11 +500,17 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             }))
           : topic.mnemonics;
 
-      const orderedGeneratedIntro = reorderIntroReusableFirst(
-        cleanTopicContentArtifacts(generated.intro)
-      );
       const cleanedGeneratedBody = cleanTopicContentArtifacts(generated.body);
       const cleanedGeneratedConclusion = cleanTopicContentArtifacts(generated.conclusion);
+      const orderedGeneratedIntro = ensureLegislativeIntro(
+        reorderIntroReusableFirst(cleanTopicContentArtifacts(generated.intro)),
+        {
+          number: topic.number,
+          title: topic.title,
+          block: topic.block,
+          hasBodyContent: Boolean(stripHtmlToPlainText(cleanedGeneratedBody).trim()),
+        }
+      );
       const aiVersion = buildTopicVersion({
         versions: nextVersions,
         originLabel: 'Desarrollo IA',
@@ -627,11 +646,17 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             }))
           : topic.mnemonics;
 
-      const orderedCondensedIntro = reorderIntroReusableFirst(
-        cleanTopicContentArtifacts(condensed.intro)
-      );
       const cleanedCondensedBody = cleanTopicContentArtifacts(condensed.body);
       const cleanedCondensedConclusion = cleanTopicContentArtifacts(condensed.conclusion);
+      const orderedCondensedIntro = ensureLegislativeIntro(
+        reorderIntroReusableFirst(cleanTopicContentArtifacts(condensed.intro)),
+        {
+          number: topic.number,
+          title: topic.title,
+          block: topic.block,
+          hasBodyContent: Boolean(stripHtmlToPlainText(cleanedCondensedBody).trim()),
+        }
+      );
       const condensedVersion = buildTopicVersion({
         versions: nextVersions,
         originLabel: 'Resumen IA (≤750 p.)',
@@ -843,8 +868,14 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       // 1. Caja 1 (secuencial)
       setPdfStepLabel('Rellenando Caja 1/4 (Introducción)...');
       const resIntro = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'intro' });
-      const extractedIntro = reorderIntroReusableFirst(
-        cleanTopicContentArtifacts(resIntro.content ?? '')
+      const extractedIntro = ensureLegislativeIntro(
+        reorderIntroReusableFirst(cleanTopicContentArtifacts(resIntro.content ?? '')),
+        {
+          number: topic.number,
+          title: topic.title,
+          block: topic.block,
+          hasBodyContent: true,
+        }
       );
       onUpdateTopic(topic.id, {
         intro: extractedIntro,

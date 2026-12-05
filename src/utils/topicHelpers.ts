@@ -19,15 +19,136 @@ export function sortTopicsSelectedFirstNumeric(list: TopicItem[]): TopicItem[] {
 }
 
 const CURRICULAR_START_RE =
-  /^(?:De acuerdo con|Conforme a(?:l)?|Seg[uú]n|En aplicaci[oó]n de|Bajo el|En el marco de(?:l)?|Atendiendo a|Siguiendo|De conformidad con|A tenor de)\s+(?:el\s+|la\s+|lo\s+|los\s+|las\s+)?(?:Real Decreto|RD\b|Decreto Foral|DF\b|Orden Foral|OF\b|LOMLOE|LOE\b|LOMCE|LORAFNA|Ley Org[aá]nica|Ley Foral|curr[ií]culo|normativa)/i;
+  /^(?:De acuerdo con|Conforme a(?:l)?|Seg[uú]n|En aplicaci[oó]n de|Bajo el|En el marco de(?:l)?|En coherencia con|Atendiendo a|Siguiendo(?:\s+(?:el|la|los|las)\s+(?:criterios|orientaciones|principios)\s+de(?:l)?)?|De conformidad con|A tenor de|El\s+curr[ií]culo\s+(?:foral|vigente))/i;
 
 const CURRICULAR_CUES_RE =
-  /\b(?:Real Decreto\s*\d+|RD\s*\d+\/\d+|Decreto Foral\s*\d+|DF\s*\d+\/\d+|Orden Foral\s*\d+|OF\s*\d+\/\d+|LOMLOE|LOMCE|LORAFNA|Ley Org[aá]nica\s*\d+\/\d+|Ley Foral\s*\d+\/\d+|establece el curr[ií]culo|curr[ií]culo (?:en la |de la |b[aá]sico |foral )?(?:Educaci[oó]n Secundaria|ESO|Bachillerato)|contribuye al desarrollo de las asignaturas|programaci[oó]n did[aá]ctica de Secundaria|saberes b[aá]sicos)\b/i;
+  /\b(?:Real Decreto\s*\d+|RD\s*\d+\/\d+|Decreto Foral\s*\d+|DF\s*\d+\/\d+|Orden Foral\s*\d+|OF\s*\d+\/\d+|LOMLOE|LOMCE|LORAFNA|Ley Org[aá]nica\s*(?:3\/2020|8\/2013|2\/2006|13\/1982)|Ley Foral\s*\d+\/\d+|establece el curr[ií]culo|establecen el curr[ií]culo)\b/i;
 
 export function hasCurricularIntro(text: string): boolean {
   const plain = stripHtmlToPlainText(text ?? '').trim();
   if (!plain) return false;
-  return CURRICULAR_START_RE.test(plain) || CURRICULAR_CUES_RE.test(plain.slice(0, 300));
+  const head = plain.slice(0, 380);
+  return CURRICULAR_CUES_RE.test(head) && (CURRICULAR_START_RE.test(plain) || CURRICULAR_CUES_RE.test(plain.slice(0, 180)));
+}
+
+interface NavarraCurricularSpec {
+  asignaturas: string;
+  saberesYRecursos: string;
+  ods: string;
+}
+
+export function inferNavarraCurricularSpec(
+  topicNumber?: string,
+  topicTitle?: string,
+  block?: string
+): NavarraCurricularSpec {
+  const haystack = `${block ?? ''} ${topicTitle ?? ''}`.toLowerCase();
+  const num = Number.parseInt(String(topicNumber ?? '0').replace(/\D+/g, ''), 10) || 0;
+
+  if (
+    /historia del arte|\barte\b|arquitectura|escultura|pintura|g[oó]tico|rom[aá]nico|renacimiento|barroco|neocl[aá]sic|impresionis|vanguardia|picasso|dal[ií]|mir[oó]|goya|vel[aá]zquez|isl[aá]mico|museo|est[eé]tica/.test(
+      haystack
+    ) ||
+    (num >= 55 && num <= 66 && /arte|arquitect|pintur|escult|picasso|goya|velaz|vel[aá]z/.test(haystack))
+  ) {
+    return {
+      asignaturas: 'Geografía e Historia en 2.º, 3.º y 4.º de ESO e Historia del Arte en 2.º de Bachillerato',
+      saberesYRecursos:
+        'Su estudio profundiza en los saberes básicos vinculados al análisis formal, iconográfico y sociológico del patrimonio artístico, trabajados en el aula mediante el comentario de obras de arte, visitas virtuales, modelos digitales 3D y la valoración del patrimonio histórico-artístico de Navarra para potenciar las competencias específicas de conciencia y expresión cultural, pensamiento crítico y valores cívicos',
+      ods: 'ODS 11 (Ciudades y comunidades sostenibles, meta 11.4 de salvaguarda del patrimonio cultural)',
+    };
+  }
+
+  if (
+    /geograf|relieve|clima|hidrograf|biogeograf|bioclim|paisaje|rural|agrari|pesca|pesquer|energ[ií]a|industria|terciari|transporte|turismo|urban|ciudad|poblaci[oó]n|demogr[aá]f|migrac|territori|medioambient|universo|cartograf|espacio geogr|eco|comercio|econ[oó]mic/.test(
+      haystack
+    ) ||
+    (num >= 1 && num <= 20 && !/prehistoria|egipto|mesopotamia|grecia|roma|hominiz/.test(haystack))
+  ) {
+    return {
+      asignaturas: 'Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato',
+      saberesYRecursos:
+        'Su desarrollo aborda los saberes básicos referidos a la organización del espacio geográfico, la interacción medio físico-sociedad y la sostenibilidad territorial, empleando en el aula mapas temáticos, climogramas, datos estadísticos del INE y Nastat y herramientas digitales como los Sistemas de Información Geográfica (SITNA/IDENA) para impulsar las competencias específicas, la competencia digital y el compromiso cívico',
+      ods: 'ODS 11, ODS 13 (Acción por el clima) y ODS 15 (Vida de ecosistemas terrestres)',
+    };
+  }
+
+  if (/navarr|fuero|vascon|fueros|cortes de olite|comptos/.test(haystack)) {
+    return {
+      asignaturas: 'Geografía e Historia en 2.º, 3.º y 4.º de ESO e Historia de España en 2.º de Bachillerato',
+      saberesYRecursos:
+        'Su estudio articula los saberes básicos relativos a la trayectoria histórica y singularidad institucional de Navarra amparada por la LORAFNA (Ley Orgánica 13/1982), trabajados en el aula a través de fuentes documentales del Archivo Real y General de Navarra, mapas históricos y proyectos sobre patrimonio foral para consolidar las competencias específicas y los valores democráticos',
+      ods: 'ODS 16 (Paz, justicia e instituciones sólidas) y ODS 11',
+    };
+  }
+
+  if (
+    /contempor[aá]ne|mundo actual|siglo xix|siglo xx|siglo xxi|revoluci[oó]n francesa|revoluci[oó]n industrial|imperialismo|guerra mundial|rusa|1917|1929|fascis|totalitar|guerra fr[ií]a|descoloniz|globalizaci[oó]n|isabel ii|sexenio|restauraci[oó]n|primo de rivera|rep[uú]blica|guerra civil|franquismo|transici[oó]n|constituci[oó]n|ilustraci[oó]n|independencia de los estados/.test(
+      haystack
+    ) ||
+    num >= 37
+  ) {
+    return {
+      asignaturas:
+        'Geografía e Historia en 4.º de ESO, Historia del Mundo Contemporáneo en 1.º de Bachillerato e Historia de España en 2.º de Bachillerato',
+      saberesYRecursos:
+        'Su tratamiento curricular integra los saberes básicos sobre las transformaciones políticas, socioeconómicas y geopolíticas del mundo contemporáneo, mediante el comentario crítico de fuentes primarias, textos constitucionales, prensa histórica, estadísticas y cartografía temática en el aula para fortalecer las competencias específicas, el pensamiento histórico y la ciudadanía democrática',
+      ods: 'ODS 10 (Reducción de las desigualdades) y ODS 16 (Paz, justicia e instituciones sólidas)',
+    };
+  }
+
+  const esAntigua = /prehistoria|hominiz|mesopotamia|egipto|grecia|roma|antig[uü]edad|prerromanos|iberos|vascones/.test(
+    haystack
+  );
+  const esMedieval = /medieval|feudal|islam|al-[aá]ndalus|reinos cristianos|reconquista|edad media|camino de santiago|monarqu[ií]as feudales/.test(
+    haystack
+  );
+
+  return {
+    asignaturas: esAntigua
+      ? 'Geografía e Historia en 1.º y 2.º de ESO'
+      : esMedieval
+        ? 'Geografía e Historia en 2.º de ESO e Historia de España en 2.º de Bachillerato'
+        : 'Geografía e Historia en 3.º de ESO e Historia de España en 2.º de Bachillerato',
+    saberesYRecursos:
+      'Su estudio desarrolla los saberes básicos sobre los procesos históricos, estructuras sociales e instituciones políticas del periodo, empleando en el aula ejes cronológicos, mapas históricos, análisis de fuentes primarias y recursos TIC para promover las competencias específicas, la empatía histórica y los valores cívicos',
+    ods: 'ODS 4 (Educación de calidad) y ODS 16 (Paz, justicia e instituciones sólidas)',
+  };
+}
+
+export function buildDefaultLegislativeIntroHtml(meta: {
+  number?: string;
+  title?: string;
+  block?: string;
+}): string {
+  const spec = inferNavarraCurricularSpec(meta.number, meta.title, meta.block);
+  return `<p>De acuerdo con la <strong>LOMLOE (Ley Orgánica 3/2020)</strong>, el <strong>Real Decreto 217/2022</strong> (ESO) y el <strong>Real Decreto 243/2022</strong> (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el <strong>Decreto Foral 67/2022</strong> y el <strong>Decreto Foral 68/2022</strong>, que establecen el currículo en la Educación Secundaria Obligatoria y en el Bachillerato, este tema contribuye al desarrollo de las asignaturas de ${spec.asignaturas}. ${spec.saberesYRecursos}, en estrecha conexión con los <strong>Objetivos de Desarrollo Sostenible (ODS)</strong>, especialmente el ${spec.ods}.</p>`;
+}
+
+export function ensureLegislativeIntro(
+  introRaw: string,
+  meta: { number?: string; title?: string; block?: string; hasBodyContent?: boolean }
+): string {
+  const current = (introRaw ?? '').trim();
+  const plain = stripHtmlToPlainText(current).trim();
+  if (!plain && !meta.hasBodyContent) {
+    return introRaw;
+  }
+  if (hasCurricularIntro(current)) {
+    return introRaw;
+  }
+
+  const legHtml = buildDefaultLegislativeIntroHtml(meta);
+  if (!plain) {
+    return legHtml;
+  }
+
+  const isHtml = /<(p|h[1-6]|div|ul|ol|li|br|blockquote|table)\b/i.test(current);
+  if (isHtml) {
+    return `${legHtml}${current}`;
+  }
+  const legPlain = stripHtmlToPlainText(legHtml).trim();
+  return highlightImportantTermsInHtml(`<p>${escapeHtmlBasic(legPlain)}</p><p>${escapeHtmlBasic(current)}</p>`);
 }
 
 const CURRICULAR_CONTINUATION_RE =

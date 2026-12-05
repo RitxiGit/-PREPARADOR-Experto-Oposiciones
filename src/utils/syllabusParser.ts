@@ -4,7 +4,7 @@ import { safePostApiJson } from './pdfSummarize';
 import { computeSweetSpot } from './probability';
 import { buildRecommendedSynergySelection, getTopicSynergyInfo } from './synergyEngine';
 import { formatExactTimestamp } from './versionHistory';
-import { cleanTopicContentArtifacts, reorderIntroReusableFirst } from './topicHelpers';
+import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from './topicHelpers';
 
 export interface ExtractedSyllabusTopic {
   number: string;
@@ -790,8 +790,11 @@ export function parseTopicsJsonFile(
       if (hasEsquemaField) {
         const distributed = distributeEsquemaIntoThreeBoxes(obj.esquema as unknown[]);
         if (distributed.hasContent) {
-          intro = reorderIntroReusableFirst(cleanTopicContentArtifacts(distributed.introHtml));
           body = cleanTopicContentArtifacts(distributed.bodyHtml);
+          intro = ensureLegislativeIntro(
+            reorderIntroReusableFirst(cleanTopicContentArtifacts(distributed.introHtml)),
+            { number: num, title, block, hasBodyContent: Boolean(body.trim()) }
+          );
           conclusion = cleanTopicContentArtifacts(distributed.conclusionHtml);
           status = 'ready';
           jsonContent = body || undefined;
@@ -814,8 +817,13 @@ export function parseTopicsJsonFile(
           String(obj.caja3 ?? obj.conclusion ?? obj.cierre ?? '').trim()
         );
 
-        intro = reorderIntroReusableFirst(caja1);
         body = caja2;
+        intro = ensureLegislativeIntro(reorderIntroReusableFirst(caja1), {
+          number: num,
+          title,
+          block,
+          hasBodyContent: Boolean(caja2.trim()),
+        });
         conclusion = caja3;
         status = (caja1 || caja2 || caja3) ? 'ready' : 'pending';
         jsonContent = caja2 || undefined;
