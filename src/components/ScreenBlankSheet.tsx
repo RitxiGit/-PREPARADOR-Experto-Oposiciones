@@ -471,7 +471,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleListenBlankSheet}
-                className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
+                className={` px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
                   speechReader.status === 'playing'
                     ? 'bg-salvia text-white border-salvia shadow-xs'
                     : speechReader.status === 'paused'
@@ -500,7 +500,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleToggleCorrection}
-                className="min-h-[40px] md:min-h-0 px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
+                className=" px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
               >
                 {blankSheet.isComparing ? 'Seguir Editando' : 'Finalizar y Comparar'}
               </button>
@@ -515,7 +515,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <button
                     type="button"
                     onClick={handleInsertExamTemplate}
-                    className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                    className=" px-2.5 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <ListChecks className="w-3.5 h-3.5 text-slateBlue shrink-0" />
                     <span>Insertar plantilla de examen</span>
@@ -523,7 +523,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <button
                     type="button"
                     onClick={handleClearSheet}
-                    className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                    className=" px-2.5 py-1.5 rounded-lg bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5 shrink-0" />
                     <span>Limpiar folio</span>
@@ -536,7 +536,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleSaveDraft}
-                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                className=" px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
                 <Save className="w-3.5 h-3.5 shrink-0" />
                 <span>Guardar borrador</span>
@@ -545,7 +545,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleSaveIntoTopic}
-                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                className=" px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
               >
                 <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
                 <span>Guardar en Tema</span>
@@ -555,7 +555,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 type="button"
                 disabled={docxExporting}
                 onClick={() => void handleDownloadDocx()}
-                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                className=" px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span>{docxExporting ? 'Generando...' : 'Word (.docx)'}</span>
@@ -564,7 +564,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               <button
                 type="button"
                 onClick={handleDownloadPdf}
-                className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                className=" px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
               >
                 <FileDown className="w-3.5 h-3.5 shrink-0" />
                 <span>Descargar PDF</span>
@@ -642,7 +642,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 value={safeRecallText}
                 onChange={(nextVal) => onUpdateBlankSheet({ recallText: nextVal })}
                 onSave={handleSaveDraft}
-                minHeightClass="min-h-[340px] sm:min-h-[440px]"
+                minHeightClass=""
                 scrollClass="editor-scroll-sheet"
                 accentColor="blue"
                 baseFontSize={blankSheet.editorFontSize ?? '18px'}
@@ -734,7 +734,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   </span>
                 </div>
 
-                <div className="text-xs font-serif leading-relaxed text-ink space-y-2.5 bg-paper p-3.5 rounded-lg border border-slate-200 min-h-[360px]">
+                <div className="text-xs font-serif leading-relaxed text-ink space-y-2.5 bg-paper p-3.5 rounded-lg border border-slate-200 ">
                   <SafeRichTextView value={blankSheet.recallText} />
 
                   {aiCompareResult ? (
@@ -789,7 +789,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   </span>
                 </div>
 
-                <div className="text-xs font-serif leading-relaxed text-ink space-y-2.5 bg-salviaLight/20 p-3.5 rounded-lg border border-salvia/30 min-h-[360px] flex flex-col justify-between">
+                <div className="text-xs font-serif leading-relaxed text-ink space-y-2.5 bg-salviaLight/20 p-3.5 rounded-lg border border-salvia/30  flex flex-col justify-between">
                   <div className="space-y-2">
                     <p className="font-sans font-semibold text-ink">
                       Tema {activeTopic.number}: {activeTopic.title} ({activeTopic.normativaCode})

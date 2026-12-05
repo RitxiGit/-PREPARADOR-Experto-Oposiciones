@@ -1632,7 +1632,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               className="hidden"
             />
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               {/* Grupo Izquierdo: Estado, Guardar, Escuchar y Folio en Blanco */}
               <div className="flex items-center gap-2 flex-wrap">
                 <select
@@ -1645,7 +1645,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     onSaveNow();
                   }}
                   aria-label="Estado del tema"
-                  className={`min-h-[40px] md:min-h-0 px-2.5 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none cursor-pointer ${
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-semibold focus:outline-none cursor-pointer ${
                     topic.status === 'ready'
                       ? 'bg-salviaLight text-salvia border-salvia/30'
                       : topic.status === 'drafting'
@@ -1661,7 +1661,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 <button
                   type="button"
                   onClick={handleGlobalSave}
-                  className="min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                 >
                   {globalSavedToast ? (
                     <>
@@ -1681,7 +1681,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   disabled={!speechReader.isSupported}
                   onClick={handleListenFullTopic}
                   title="Escuchar el tema completo en voz alta (Cajas 1 a 4 en español)"
-                  className={`min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer disabled:opacity-50 ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer disabled:opacity-50 ${
                     speechReader.status === 'playing'
                       ? 'bg-salvia text-white hover:bg-emerald-800'
                       : speechReader.status === 'paused'
@@ -1712,62 +1712,61 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     onGoToBlankSheet(topic.id);
                   }}
                   title="Practicar este tema en Folio en Blanco (Evocación Activa)"
-                  className="min-h-[40px] md:min-h-0 px-3 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-300 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-300 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
                 >
                   <PenLine className="w-3.5 h-3.5 text-slateBlue shrink-0" />
                   <span>Práctica en Folio en Blanco</span>
                 </button>
-              </div>
 
-              {/* Botón Único Principal de Descarga Unificada (móvil y escritorio) */}
-              <div className="relative" ref={exportMenuRef}>
-                <button
-                  type="button"
-                  onClick={() => setExportMenuOpen((v) => !v)}
-                  aria-expanded={exportMenuOpen}
-                  aria-haspopup="menu"
-                  title="Descargar el tema completo uniendo Introducción (Caja 1) + Desarrollo (Caja 2) + Conclusión (Caja 3)"
-                  className="min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-                >
-                  <Download className="w-3.5 h-3.5 shrink-0" />
-                  <span>{docxExporting ? 'Generando Word...' : 'Descargar Tema Completo'}</span>
-                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                </button>
-
-                {exportMenuOpen && (
-                  <div
-                    role="menu"
-                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2.5rem)] bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                {/* Botón Único Principal de Descarga Unificada */}
+                <div className="relative" ref={exportMenuRef}>
+                  <button
+                    type="button"
+                    onClick={() => setExportMenuOpen((v) => !v)}
+                    aria-expanded={exportMenuOpen}
+                    aria-haspopup="menu"
+                    title="Descargar el tema completo uniendo Introducción (Caja 1) + Desarrollo (Caja 2) + Conclusión (Caja 3)"
+                    className="px-3 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                   >
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        onSaveNow();
-                        setExportMenuOpen(false);
-                        setShowPdfPreview(true);
-                      }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                    <Download className="w-3.5 h-3.5 shrink-0" />
+                    <span>{docxExporting ? 'Generando Word...' : 'Descargar Tema Completo'}</span>
+                    <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                  </button>
+
+                  {exportMenuOpen && (
+                    <div
+                      role="menu"
+                      className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2.5rem)] bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
                     >
-                      <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                      <span>Descargar en PDF (Vista previa)</span>
-                    </button>
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={docxExporting}
-                      onClick={() => {
-                        onSaveNow();
-                        setExportMenuOpen(false);
-                        void handleExportDocx();
-                      }}
-                      className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
-                    >
-                      <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                      <span>Descargar en Word (.docx)</span>
-                    </button>
-                  </div>
-                )}
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setExportMenuOpen(false);
+                          setShowPdfPreview(true);
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                      >
+                        <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                        <span>Descargar en PDF (Vista previa)</span>
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={docxExporting}
+                        onClick={() => {
+                          onSaveNow();
+                          setExportMenuOpen(false);
+                          void handleExportDocx();
+                        }}
+                        className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                      >
+                        <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                        <span>Descargar en Word (.docx)</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1787,7 +1786,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                       aria-expanded={createMenuOpen}
                       aria-haspopup="menu"
                       title="Importar desde PDF/archivo (resumido o íntegro), redactar desde cero con IA o cargar plantilla oficial"
-                      className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                      className="w-full md:w-auto px-3 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-950 text-xs font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
                     >
                       {pdfSummarizing || overwritingAi ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1906,7 +1905,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     disabled={summarizingContentAi || overwritingAi || pdfSummarizing}
                     onClick={() => void handleExecuteSummarizeContentAi()}
                     title="Sintetiza el contenido actual del editor (o PDFs adjuntos) al límite de ~750 palabras / ~4.500 caracteres"
-                    className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                    className="w-full md:w-auto px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 text-xs font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
                   >
                     {summarizingContentAi ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1925,7 +1924,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                       disabled={aiLoading}
                       onClick={() => void handleRequestAiFeedback()}
                       aria-describedby="tooltip-feedback-navarra"
-                      className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                      className="w-full md:w-auto px-3 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 text-xs font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
                     >
                       {aiLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
@@ -1959,7 +1958,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                     disabled={mnemonicLoading}
                     onClick={() => void handleSuggestMnemonic()}
                     title="Generar reglas mnemotécnicas y acrónimos con IA a partir de la Caja 2 y añadirlos a la Caja 4"
-                    className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                    className="w-full md:w-auto px-3 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 text-xs font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
                   >
                     {mnemonicLoading ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin text-amberAlert shrink-0" />
@@ -2312,13 +2311,13 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                           return (
                             <div
                               key={ver.id}
-                              className={`flex flex-wrap items-center justify-between gap-2 px-2.5 py-2 rounded-lg border text-xs transition-colors ${
+                              className={`flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 px-3 py-2.5 rounded-lg border text-xs transition-colors ${
                                 isCurrent
                                   ? 'bg-slateBlueLight/45 border-slateBlue/35'
                                   : 'bg-paper border-slate-200 hover:bg-paperDark/60'
                               }`}
                             >
-                              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+                              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                                 <span className="font-mono text-[11px] font-bold bg-slateBlue text-white px-1.5 py-0.5 rounded whitespace-nowrap">
                                   v{meta.versionNumber}
                                 </span>
@@ -2532,7 +2531,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { intro: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[160px]"
+                minHeightClass=""
                 scrollClass="editor-scroll-compact max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
@@ -2609,7 +2608,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { body: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[280px]"
+                minHeightClass=""
                 scrollClass="editor-scroll-tall max-h-[450px] overflow-y-auto custom-scroll"
                 accentColor="salvia"
                 baseFontSize={baseFontSize}
@@ -2667,7 +2666,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                   onUpdateTopic(topic.id, { conclusion: nextVal, lastModified: 'ahora' })
                 }
                 onSave={onSaveNow}
-                minHeightClass="min-h-[160px]"
+                minHeightClass=""
                 scrollClass="editor-scroll-compact max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}

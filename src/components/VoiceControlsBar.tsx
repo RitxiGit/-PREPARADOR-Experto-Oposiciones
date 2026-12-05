@@ -64,7 +64,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <button
             type="button"
             onClick={onTogglePlayPause}
-            className="min-h-[44px] sm:min-h-[38px] px-4 py-2 rounded-lg bg-slateBlue hover:bg-blue-900 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
+            className=" px-4 py-2 rounded-lg bg-slateBlue hover:bg-blue-900 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
           >
             {status === 'playing' ? (
               <>
@@ -82,7 +82,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
           <button
             type="button"
             onClick={onStop}
-            className="min-h-[44px] sm:min-h-[38px] px-3.5 py-2 rounded-lg bg-paperDark hover:bg-red-50 border border-slate-300 hover:border-red-300 text-ink hover:text-red-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
+            className=" px-3.5 py-2 rounded-lg bg-paperDark hover:bg-red-50 border border-slate-300 hover:border-red-300 text-ink hover:text-red-700 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
           >
             <Square className="w-3.5 h-3.5 shrink-0" />
             <span>Detener</span>
@@ -98,7 +98,7 @@ export const AudioPlayerBar: React.FC<AudioPlayerBarProps> = ({
                 key={r}
                 type="button"
                 onClick={() => onChangeRate(r)}
-                className={`min-h-[36px] sm:min-h-[28px] px-2 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
+                className={` px-2 py-1 rounded text-[11px] font-mono font-bold transition-colors cursor-pointer ${
                   rate === r
                     ? 'bg-white text-slateBlue shadow-xs border border-slateBlue/25'
                     : 'text-inkMuted hover:text-ink'
@@ -208,7 +208,7 @@ export const DictationStatusBar: React.FC<DictationStatusBarProps> = ({
                 <button
                   type="button"
                   onClick={onStop}
-                  className="min-h-[40px] sm:min-h-[34px] px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  className=" px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <MicOff className="w-3.5 h-3.5 shrink-0" />
                   <span>{dictationMode === 'ai' ? 'Detener y redactar IA' : 'Detener dictado'}</span>
@@ -217,7 +217,7 @@ export const DictationStatusBar: React.FC<DictationStatusBarProps> = ({
             )}
           </div>
 
-          <div className="bg-white/90 border border-slate-200 rounded-lg px-3 py-2 text-xs text-ink min-h-[38px] leading-relaxed">
+          <div className="bg-white/90 border border-slate-200 rounded-lg px-3 py-2 text-xs text-ink  leading-relaxed">
             {liveTranscript ? (
               <span>{liveTranscript}</span>
             ) : (
@@ -298,7 +298,7 @@ export const MobileVoiceDock: React.FC<MobileVoiceDockProps> = ({
           type="button"
           disabled={isPolishingAi}
           onClick={onToggleMic}
-          className={`flex-1 min-h-[48px] px-3 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-70 ${
+          className={`flex-1  px-3 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer disabled:opacity-70 ${
             isListening
               ? 'bg-red-600 text-white hover:bg-red-700'
               : 'bg-paperDark text-ink border border-slate-300 hover:bg-slate-200'
@@ -336,7 +336,7 @@ export const MobileVoiceDock: React.FC<MobileVoiceDockProps> = ({
             onClick={onToggleDictationMode}
             title="Alternar entre dictado directo y redacción académica con IA"
             aria-label={`Modo actual: ${dictationMode === 'ai' ? 'IA académica' : 'Directo'}. Toca para cambiar`}
-            className={`min-h-[48px] min-w-[48px] px-2.5 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer ${
+            className={` min-w-[48px] px-2.5 rounded-xl border text-[11px] font-bold flex flex-col items-center justify-center shrink-0 transition-colors cursor-pointer ${
               dictationMode === 'ai'
                 ? 'bg-slateBlueLight border-slateBlue/35 text-slateBlue'
                 : 'bg-white border-slate-300 text-inkMuted'
@@ -351,7 +351,7 @@ export const MobileVoiceDock: React.FC<MobileVoiceDockProps> = ({
         <button
           type="button"
           onClick={onToggleAudio}
-          className={`flex-1 min-h-[48px] px-3 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer ${
+          className={`flex-1  px-3 py-2 rounded-xl font-bold text-xs flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer ${
             audioStatus === 'playing'
               ? 'bg-salvia text-white hover:bg-emerald-800'
               : audioStatus === 'paused'
@@ -382,7 +382,7 @@ export const MobileVoiceDock: React.FC<MobileVoiceDockProps> = ({
               type="button"
               onClick={onCycleRate}
               aria-label={`Velocidad de lectura ${audioRate}x`}
-              className="min-h-[48px] min-w-[48px] px-2 rounded-xl bg-paperDark border border-slate-300 text-slateBlue font-mono text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
+              className=" min-w-[48px] px-2 rounded-xl bg-paperDark border border-slate-300 text-slateBlue font-mono text-xs font-bold flex items-center justify-center shrink-0 cursor-pointer"
             >
               {audioRate}x
             </button>
@@ -390,7 +390,7 @@ export const MobileVoiceDock: React.FC<MobileVoiceDockProps> = ({
               type="button"
               onClick={onStopAudio}
               aria-label="Detener lectura en voz alta"
-              className="min-h-[48px] min-w-[48px] rounded-xl bg-white border border-slate-300 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
+              className=" min-w-[48px] rounded-xl bg-white border border-slate-300 text-red-600 flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Square className="w-4 h-4" />
             </button>

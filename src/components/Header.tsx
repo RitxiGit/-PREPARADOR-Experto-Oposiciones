@@ -100,7 +100,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={onExportJson}
               title="Descargar copia de seguridad en archivo JSON"
-              className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className=" px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Download className="w-3.5 h-3.5 text-salvia shrink-0" />
               <span className="hidden sm:inline">Exportar Copia</span>
@@ -118,7 +118,7 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => jsonInputRef.current?.click()}
               title="Restaurar copia de seguridad desde un archivo JSON"
-              className="min-h-[38px] md:min-h-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              className=" px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-slate-50 text-ink text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
             >
               <Upload className="w-3.5 h-3.5 text-slateBlue shrink-0" />
               <span className="hidden sm:inline">Importar</span>
@@ -152,7 +152,7 @@ export const Header: React.FC<HeaderProps> = ({
                 type="button"
                 onClick={() => setConfirmingReset(true)}
                 title="Restaurar datos por defecto"
-                className="min-h-[38px] min-w-[38px] md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer flex items-center justify-center"
+                className=" min-w-[38px] md:min-h-0 md:min-w-0 p-1.5 rounded-lg text-inkMuted hover:text-ink hover:bg-paperDark border border-transparent hover:border-slate-200 transition-colors focus-visible:outline-2 focus-visible:outline-slateBlue cursor-pointer flex items-center justify-center"
                 aria-label="Restaurar datos por defecto"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
@@ -211,7 +211,7 @@ export const Header: React.FC<HeaderProps> = ({
                           ? 'Grande'
                           : 'Muy grande'
                     }`}
-                    className={`min-h-[30px] md:min-h-0 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={` px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                       active
                         ? 'bg-slateBlue text-white shadow-xs'
                         : 'text-inkMuted hover:text-ink hover:bg-paperDark'
@@ -247,7 +247,7 @@ export const Header: React.FC<HeaderProps> = ({
                           ? 'Estándar'
                           : 'Pantalla amplia (XL)'
                     }`}
-                    className={`min-h-[30px] md:min-h-0 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                    className={` px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
                       active
                         ? 'bg-salvia text-white shadow-xs'
                         : 'text-inkMuted hover:text-ink hover:bg-paperDark'
