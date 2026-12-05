@@ -1382,8 +1382,24 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       conclusion: 'Caja 3 (Conclusión)',
     };
 
+    const existingVersions = ensureTopicVersions(topic);
+    const nextVersions = [...existingVersions];
+    nextVersions.push(
+      buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Propuesta normativa insertada',
+        createdAt: formatExactTimestamp(),
+        intro: selectedAuditInsertBox === 'intro' ? updatedBoxValue : topic.intro,
+        body: selectedAuditInsertBox === 'body' ? updatedBoxValue : topic.body,
+        conclusion: selectedAuditInsertBox === 'conclusion' ? updatedBoxValue : topic.conclusion,
+        mnemonics: topic.mnemonics,
+        idPrefix: 'ver-audit',
+      })
+    );
+
     onUpdateTopic(topic.id, {
       [selectedAuditInsertBox]: updatedBoxValue,
+      versions: nextVersions.slice(-2),
       lastModified: 'ahora',
     });
     onSaveNow();
@@ -1392,6 +1408,43 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         ? `Propuesta normativa reutilizable insertada al principio de ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
         : `Propuesta normativa insertada en ${boxLabels[selectedAuditInsertBox]} sin borrar tu texto anterior.`
     );
+  };
+
+  const handleApplyAiFeedbackImprovement = (improvementText: string) => {
+    const paragraph = improvementText.trim();
+    if (!paragraph) return;
+    const currentConclusion = topic.conclusion ?? '';
+    const usesHtml = /<[a-z][\s\S]*>/i.test(currentConclusion);
+    const updatedConclusion = currentConclusion.trim()
+      ? usesHtml
+        ? `${currentConclusion}<p><strong>Mejora sugerida:</strong> ${paragraph}</p>`
+        : `${currentConclusion.trim()}\n\nMejora sugerida: ${paragraph}`
+      : usesHtml
+        ? `<p><strong>Mejora sugerida:</strong> ${paragraph}</p>`
+        : `Mejora sugerida: ${paragraph}`;
+
+    const existingVersions = ensureTopicVersions(topic);
+    const nextVersions = [...existingVersions];
+    nextVersions.push(
+      buildTopicVersion({
+        versions: nextVersions,
+        originLabel: 'Sugerencia IA aplicada',
+        createdAt: formatExactTimestamp(),
+        intro: topic.intro,
+        body: topic.body,
+        conclusion: updatedConclusion,
+        mnemonics: topic.mnemonics,
+        idPrefix: 'ver-sugg',
+      })
+    );
+
+    onUpdateTopic(topic.id, {
+      conclusion: updatedConclusion,
+      versions: nextVersions.slice(-2),
+      lastModified: 'ahora',
+    });
+    onSaveNow();
+    setVersionNotice('Sugerencia de mejora aplicada a la Caja 3 (Conclusión) y guardada en versión.');
   };
 
   const baseFontSize =
@@ -2108,11 +2161,21 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 <span className="font-bold text-slateBlue block">Alineación Foral</span>
                 <p className="text-ink leading-relaxed">{aiFeedback.navarraAlignment}</p>
               </div>
-              <div className="bg-amberLight/50 border border-amberAlert/25 rounded-lg p-2.5 space-y-1">
+              <div className="bg-amberLight/50 border border-amberAlert/25 rounded-lg p-2.5 space-y-1.5">
                 <span className="font-bold text-amber-800 block">Mejoras Prioritarias</span>
-                <ul className="space-y-1 text-ink list-disc pl-3.5">
+                <ul className="space-y-1.5 text-ink list-disc pl-3.5">
                   {aiFeedback.improvements.map((imp, idx) => (
-                    <li key={idx}>{imp}</li>
+                    <li key={idx} className="flex items-start justify-between gap-2 py-0.5">
+                      <span className="leading-relaxed">{imp}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleApplyAiFeedbackImprovement(imp)}
+                        className="px-1.5 py-0.5 bg-salvia hover:bg-emerald-800 text-white rounded text-[10px] font-semibold whitespace-nowrap shrink-0 cursor-pointer shadow-xs transition-colors"
+                        title="Añadir esta mejora sugerida a la Caja 3 (Conclusión)"
+                      >
+                        Añadir al tema
+                      </button>
+                    </li>
                   ))}
                 </ul>
               </div>

@@ -89,7 +89,7 @@ export function ensureTopicVersions(topic: TopicItem): TopicVersion[] {
     ? topic.versions.filter((v): v is TopicVersion => Boolean(v && typeof v === 'object'))
     : [];
   if (existing.length > 0) {
-    return existing.map((v, idx) => {
+    const mapped = existing.map((v, idx) => {
       const meta = parseVersionMeta(v, idx);
       const safeLabel =
         typeof v.label === 'string' && v.label.trim()
@@ -110,6 +110,7 @@ export function ensureTopicVersions(topic: TopicItem): TopicVersion[] {
           : undefined,
       };
     });
+    return mapped.slice(-2);
   }
 
   const safeSources = Array.isArray(topic?.sources) ? topic.sources : [];
@@ -140,5 +141,5 @@ export function ensureTopicVersions(topic: TopicItem): TopicVersion[] {
             .map((m) => ({ ...m }))
         : [],
     },
-  ];
+  ].slice(-2);
 }
