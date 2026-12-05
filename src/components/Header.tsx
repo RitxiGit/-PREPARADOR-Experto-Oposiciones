@@ -1,15 +1,25 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, Download, RotateCcw, Upload } from 'lucide-react';
-import type { ScreenId, SpecialtyId } from '../types';
+import { Download, Maximize2, RotateCcw, Type, Upload } from 'lucide-react';
+import type { DisplayScaleSize, ScreenId, SpecialtyId } from '../types';
 
 interface HeaderProps {
   activeScreen: ScreenId;
   specialty: SpecialtyId;
+  textSize: DisplayScaleSize;
+  viewSize: DisplayScaleSize;
   onSelectScreen: (screen: ScreenId) => void;
+  onChangeTextSize: (size: DisplayScaleSize) => void;
+  onChangeViewSize: (size: DisplayScaleSize) => void;
   onResetWorkspace: () => void;
   onExportJson: () => void;
   onImportJson: (file: File) => void;
 }
+
+const SCALE_OPTIONS: Array<{ value: DisplayScaleSize; label: string; desc: string }> = [
+  { value: 'M', label: 'M', desc: 'Estándar / Compacta' },
+  { value: 'L', label: 'L', desc: 'Grande / Amplia' },
+  { value: 'XL', label: 'XL', desc: 'Muy grande / Pantalla completa' },
+];
 
 const SCREEN_TABS: Array<{ id: ScreenId; label: string }> = [
   { id: 1, label: '1. Diagnóstico' },
@@ -21,11 +31,21 @@ const SCREEN_TABS: Array<{ id: ScreenId; label: string }> = [
 
 export const Header: React.FC<HeaderProps> = ({
   activeScreen,
+  textSize,
+  viewSize,
   onSelectScreen,
+  onChangeTextSize,
+  onChangeViewSize,
   onResetWorkspace,
   onExportJson,
   onImportJson,
 }) => {
+  const containerMaxWidthClass =
+    viewSize === 'M'
+      ? 'max-w-[960px]'
+      : viewSize === 'XL'
+        ? 'max-w-none'
+        : 'max-w-[1440px]';
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const [confirmingReset, setConfirmingReset] = useState(false);
 
@@ -45,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="no-print md:sticky md:top-0 z-50 bg-[#FAF9F6]/95 backdrop-blur border-b border-slate-200 shadow-xs">
-      <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-2.5">
+      <div className={`${containerMaxWidthClass} mx-auto px-3 sm:px-6 py-2.5 transition-all`}>
         <div className="flex items-center justify-between gap-2 sm:gap-3 mb-2">
           <button
             type="button"
@@ -141,28 +161,105 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </div>
 
-        <nav
-          aria-label="Navegación principal de pantallas"
-          className="flex flex-wrap md:flex-nowrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold"
-        >
-          {SCREEN_TABS.map((tab) => {
-            const isActive = activeScreen === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => onSelectScreen(tab.id)}
-                className={`whitespace-nowrap px-2.5 sm:px-3 py-2 md:py-1.5 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slateBlue cursor-pointer ${
-                  isActive
-                    ? 'bg-slateBlue text-white shadow-xs'
-                    : 'bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60'
-                }`}
-              >
-                {tab.label}
-              </button>
-            );
-          })}
-        </nav>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <nav
+            aria-label="Navegación principal de pantallas"
+            className="flex flex-wrap md:flex-nowrap items-center gap-1.5 text-[11px] sm:text-xs font-semibold"
+          >
+            {SCREEN_TABS.map((tab) => {
+              const isActive = activeScreen === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => onSelectScreen(tab.id)}
+                  className={`whitespace-nowrap px-2.5 sm:px-3 py-2 md:py-1.5 rounded-md transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-slateBlue cursor-pointer ${
+                    isActive
+                      ? 'bg-slateBlue text-white shadow-xs'
+                      : 'bg-paperDark text-ink hover:bg-slate-200 border border-slate-200/60'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Selectores globales M · L · XL de Tamaño de Texto y Tamaño de Visualización */}
+          <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+            <div
+              role="group"
+              aria-label="Selector de tamaño de texto"
+              className="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5 shadow-2xs"
+            >
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-inkMuted pl-1 pr-0.5">
+                <Type className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                <span>Texto</span>
+              </span>
+              {SCALE_OPTIONS.map((opt) => {
+                const active = textSize === opt.value;
+                return (
+                  <button
+                    key={`txt-${opt.value}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeTextSize(opt.value)}
+                    title={`Tamaño de texto ${opt.label}: ${
+                      opt.value === 'M'
+                        ? 'Normal'
+                        : opt.value === 'L'
+                          ? 'Grande'
+                          : 'Muy grande'
+                    }`}
+                    className={`min-h-[30px] md:min-h-0 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-slateBlue text-white shadow-xs'
+                        : 'text-inkMuted hover:text-ink hover:bg-paperDark'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div
+              role="group"
+              aria-label="Selector de tamaño de visualización"
+              className="inline-flex items-center gap-1 bg-white border border-slate-200 rounded-lg px-1.5 py-0.5 shadow-2xs"
+            >
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-inkMuted pl-1 pr-0.5">
+                <Maximize2 className="w-3.5 h-3.5 text-salvia shrink-0" />
+                <span>Vista</span>
+              </span>
+              {SCALE_OPTIONS.map((opt) => {
+                const active = viewSize === opt.value;
+                return (
+                  <button
+                    key={`view-${opt.value}`}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => onChangeViewSize(opt.value)}
+                    title={`Tamaño de visualización ${opt.label}: ${
+                      opt.value === 'M'
+                        ? 'Compacta (lectura centrada)'
+                        : opt.value === 'L'
+                          ? 'Estándar'
+                          : 'Pantalla amplia (XL)'
+                    }`}
+                    className={`min-h-[30px] md:min-h-0 px-2 py-0.5 rounded-md text-[11px] font-bold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-salvia text-white shadow-xs'
+                        : 'text-inkMuted hover:text-ink hover:bg-paperDark'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
       </div>
     </header>
   );

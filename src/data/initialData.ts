@@ -779,6 +779,8 @@ export function createInitialAppState(
       isRunning: false,
       isComparing: false,
     },
+    textSize: 'M',
+    viewSize: 'L',
   };
 }
 

@@ -33,8 +33,93 @@
   }
 }
 
+:root {
+  --editor-text-scale: 0.88;
+}
+
+:root[data-text-size="M"] {
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-lg: 1.0625rem;
+  --text-xl: 1.1875rem;
+  --text-2xl: 1.375rem;
+  --editor-text-scale: 0.88;
+}
+
+:root[data-text-size="L"] {
+  --text-xs: 0.875rem;
+  --text-sm: 1rem;
+  --text-base: 1.125rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.375rem;
+  --text-2xl: 1.65rem;
+  --editor-text-scale: 1.12;
+}
+
+:root[data-text-size="L"] main .text-\[10px\],
+:root[data-text-size="L"] main .text-\[10\.5px\],
+:root[data-text-size="L"] main .text-\[11px\] {
+  font-size: 0.8125rem;
+}
+
+:root[data-text-size="XL"] {
+  --text-xs: 1rem;
+  --text-sm: 1.125rem;
+  --text-base: 1.25rem;
+  --text-lg: 1.425rem;
+  --text-xl: 1.6rem;
+  --text-2xl: 1.875rem;
+  --editor-text-scale: 1.3;
+}
+
+:root[data-text-size="XL"] main .text-\[10px\],
+:root[data-text-size="XL"] main .text-\[10\.5px\],
+:root[data-text-size="XL"] main .text-\[11px\] {
+  font-size: 0.9375rem;
+}
+
+header {
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-base: 1rem;
+}
+
+/* Ajustes de tamaño de visualización (M = Compacta, L = Estándar, XL = Amplia) */
+:root[data-view-size="M"] .editor-scroll-compact {
+  max-height: 200px;
+}
+:root[data-view-size="M"] .editor-scroll-compact .rich-editor-surface {
+  min-height: 105px;
+}
+:root[data-view-size="M"] .editor-scroll-tall {
+  max-height: 290px;
+}
+:root[data-view-size="M"] .editor-scroll-tall .rich-editor-surface {
+  min-height: 185px;
+}
+:root[data-view-size="M"] .editor-scroll-sheet .rich-editor-surface {
+  min-height: 240px;
+}
+
+:root[data-view-size="XL"] .editor-scroll-compact {
+  max-height: 540px;
+}
+:root[data-view-size="XL"] .editor-scroll-compact .rich-editor-surface {
+  min-height: 230px;
+}
+:root[data-view-size="XL"] .editor-scroll-tall {
+  max-height: 740px;
+}
+:root[data-view-size="XL"] .editor-scroll-tall .rich-editor-surface {
+  min-height: 380px;
+}
+:root[data-view-size="XL"] .editor-scroll-sheet .rich-editor-surface {
+  min-height: 560px;
+}
+
 .rich-editor-surface {
-  font-size: var(--editor-font-size, 18px);
+  font-size: calc(var(--editor-font-size, 18px) * var(--editor-text-scale, 1));
   overflow-wrap: break-word;
   word-break: normal;
 }
@@ -140,7 +225,7 @@
   }
 
   .rich-editor-surface {
-    font-size: max(16px, var(--editor-font-size, 16px));
+    font-size: max(15px, calc(var(--editor-font-size, 17px) * var(--editor-text-scale, 1)));
   }
 }
 

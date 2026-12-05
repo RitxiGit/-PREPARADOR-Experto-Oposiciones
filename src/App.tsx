@@ -16,6 +16,7 @@ import {
 import type {
   AppState,
   BlankSheetSession,
+  DisplayScaleSize,
   NormativaItem,
   ScreenId,
   SpecialtyId,
@@ -744,6 +745,15 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
     Object.assign(safeCompletedMilestones, fallback.completedReviewMilestones);
   }
 
+  const safeTextSize: DisplayScaleSize =
+    parsed.textSize === 'M' || parsed.textSize === 'L' || parsed.textSize === 'XL'
+      ? parsed.textSize
+      : 'M';
+  const safeViewSize: DisplayScaleSize =
+    parsed.viewSize === 'M' || parsed.viewSize === 'L' || parsed.viewSize === 'XL'
+      ? parsed.viewSize
+      : 'L';
+
   return {
     activeScreen: validScreen,
     userName: sanitizedUserName,
@@ -753,6 +763,8 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
     topics: normalizedTopics,
     activeTopicId: safeActiveTopicId,
     blankSheet: safeBlankSheet,
+    textSize: safeTextSize,
+    viewSize: safeViewSize,
     reviewSessionsCount: Math.round(
       asFiniteNumber(parsed.reviewSessionsCount, fallback.reviewSessionsCount, 0)
     ),
@@ -806,6 +818,14 @@ export default function App() {
     const timer = window.setTimeout(() => setMilestoneNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [milestoneNotice]);
+
+  const activeTextSize: DisplayScaleSize = state.textSize ?? 'M';
+  const activeViewSize: DisplayScaleSize = state.viewSize ?? 'L';
+
+  useEffect(() => {
+    document.documentElement.dataset.textSize = activeTextSize;
+    document.documentElement.dataset.viewSize = activeViewSize;
+  }, [activeTextSize, activeViewSize]);
 
   useEffect(() => {
     const timestamped: AppState = { ...state, lastUpdatedAt: Date.now() };
@@ -1873,18 +1893,40 @@ export default function App() {
     );
   }
 
+  const mainContainerWidthClass =
+    activeViewSize === 'M'
+      ? 'max-w-[960px]'
+      : activeViewSize === 'XL'
+        ? 'max-w-none lg:px-8'
+        : 'max-w-[1440px]';
+
+  const mainSpacingClass =
+    activeViewSize === 'M'
+      ? 'space-y-3 py-3 sm:py-4'
+      : activeViewSize === 'XL'
+        ? 'space-y-5 py-5 sm:py-6'
+        : 'space-y-4 py-4 sm:py-5';
+
   return (
     <div className="min-h-screen flex flex-col bg-paper text-ink">
       <Header
         activeScreen={state.activeScreen}
         specialty={state.tribunal.specialty}
+        textSize={activeTextSize}
+        viewSize={activeViewSize}
         onSelectScreen={handleSelectScreen}
+        onChangeTextSize={(size) =>
+          setState((prev) => ({ ...prev, textSize: size }))
+        }
+        onChangeViewSize={(size) =>
+          setState((prev) => ({ ...prev, viewSize: size }))
+        }
         onResetWorkspace={handleResetWorkspace}
         onExportJson={handleExportJson}
         onImportJson={handleImportJson}
       />
 
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-6 py-4 sm:py-5 pb-10 md:pb-16 space-y-4">
+      <main className={`flex-1 ${mainContainerWidthClass} w-full mx-auto px-3 sm:px-6 ${mainSpacingClass} pb-10 md:pb-16 transition-all`}>
         {syncNotice && (
           <div className="no-print bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
             <span>{syncNotice}</span>

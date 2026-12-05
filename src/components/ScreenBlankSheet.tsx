@@ -643,6 +643,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                 onChange={(nextVal) => onUpdateBlankSheet({ recallText: nextVal })}
                 onSave={handleSaveDraft}
                 minHeightClass="min-h-[340px] sm:min-h-[440px]"
+                scrollClass="editor-scroll-sheet"
                 accentColor="blue"
                 baseFontSize={blankSheet.editorFontSize ?? '18px'}
                 onBaseFontSizeChange={(size) => onUpdateBlankSheet({ editorFontSize: size })}

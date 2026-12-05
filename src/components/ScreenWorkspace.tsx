@@ -11,7 +11,6 @@ import {
   History,
   Loader2,
   Minimize2,
-  MoreHorizontal,
   Pause,
   PenLine,
   Play,
@@ -21,6 +20,7 @@ import {
   Scale,
   Sparkles,
   Trash2,
+  Upload,
   Volume2,
   Wand2,
   X,
@@ -48,6 +48,7 @@ import {
   preparePdfFilePayload,
   requestAiFeedback,
   requestAiMnemonic,
+  summarizePdfIntoTopicBoxes,
   summarizeTopicContentWithAi,
 } from '../utils/pdfSummarize';
 import { countWords } from '../utils/probability';
@@ -97,6 +98,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 }) => {
   const summarizePdfInputRef = useRef<HTMLInputElement>(null);
   const exportMenuRef = useRef<HTMLDivElement>(null);
+  const createMenuRef = useRef<HTMLDivElement>(null);
+  const pendingPdfImportModeRef = useRef<'full' | 'summarize'>('full');
 
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
@@ -109,8 +112,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     summaryText: string;
     wordCount: number;
     charCount: number;
-    backupVersionId: string;
-    backupVersionLabel: string;
+    backupVersionId?: string;
+    backupVersionLabel?: string;
   } | null>(null);
   const [summarySheetOpen, setSummarySheetOpen] = useState(true);
   const [pdfSummarizing, setPdfSummarizing] = useState(false);
@@ -125,12 +128,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   const [showPdfPreview, setShowPdfPreview] = useState(false);
   const [docxExporting, setDocxExporting] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [auditLoadingId, setAuditLoadingId] = useState<string | null>(null);
   const [auditError, setAuditError] = useState<string | null>(null);
   const [normativaAudit, setNormativaAudit] = useState<NormativaAuditResult | null>(null);
   const [selectedAuditInsertBox, setSelectedAuditInsertBox] = useState<'intro' | 'body' | 'conclusion'>('conclusion');
-  const [mobileToolsOpen, setMobileToolsOpen] = useState(false);
   const [activeVoiceBox, setActiveVoiceBox] = useState<'intro' | 'body' | 'conclusion'>('body');
 
   const topicRef = useRef(topic);
@@ -171,7 +174,8 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     setNormativaAudit(null);
     setAuditError(null);
     setAuditLoadingId(null);
-    setMobileToolsOpen(false);
+    setCreateMenuOpen(false);
+    setExportMenuOpen(false);
     speechReader.stop();
     if (speechDictation.isListening) {
       void speechDictation.stopDictation();
@@ -212,14 +216,21 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
   }, [topic.id]);
 
   useEffect(() => {
-    if (!exportMenuOpen) return;
+    if (!exportMenuOpen && !createMenuOpen) return;
     const handleOutside = (event: MouseEvent) => {
-      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (exportMenuRef.current && !exportMenuRef.current.contains(target)) {
         setExportMenuOpen(false);
+      }
+      if (createMenuRef.current && !createMenuRef.current.contains(target)) {
+        setCreateMenuOpen(false);
       }
     };
     const handleEsc = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setExportMenuOpen(false);
+      if (event.key === 'Escape') {
+        setExportMenuOpen(false);
+        setCreateMenuOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleEsc);
@@ -227,7 +238,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleEsc);
     };
-  }, [exportMenuOpen]);
+  }, [exportMenuOpen, createMenuOpen]);
 
   const safeMnemonics = Array.isArray(topic.mnemonics) ? topic.mnemonics : [];
   const safeNormativa = Array.isArray(normativa) ? normativa : [];
@@ -745,9 +756,18 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
 
   const formatTimestamp = () => formatExactTimestamp();
 
-  const runSummarizeOnBlob = async (file: Blob, fileName: string, newSourceId?: string) => {
+  const runSummarizeOnBlob = async (
+    file: Blob,
+    fileName: string,
+    newSourceId?: string,
+    importMode: 'full' | 'summarize' = 'full'
+  ) => {
     setPdfSummarizing(true);
-    setPdfStepLabel('Preparando archivo...');
+    setPdfStepLabel(
+      importMode === 'summarize'
+        ? 'Preparando archivo para resumir...'
+        : 'Preparando archivo...'
+    );
     setAiError(null);
     setVersionNotice(null);
     try {
@@ -755,6 +775,37 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
         visibleNormativa.length > 0
           ? visibleNormativa.map((n) => n.code)
           : ['DF 67/2022', 'OF 64/2022', 'DF 72/2021'];
+
+      const existingVersions = ensureTopicVersions(topic);
+      const nextVersions = [...existingVersions];
+
+      // Guardar copia de seguridad previa antes de sobreescribir o importar
+      const hasCurrentText =
+        stripHtmlToPlainText(topic.intro).trim().length > 0 ||
+        stripHtmlToPlainText(topic.body).trim().length > 0 ||
+        stripHtmlToPlainText(topic.conclusion).trim().length > 0;
+
+      const matchesAnySaved = existingVersions.some(
+        (v) =>
+          v.intro === topic.intro &&
+          v.body === topic.body &&
+          v.conclusion === topic.conclusion
+      );
+
+      let backupVer: TopicVersion | undefined;
+      if (hasCurrentText && !matchesAnySaved) {
+        backupVer = buildTopicVersion({
+          versions: nextVersions,
+          originLabel: 'Borrador previo',
+          createdAt: formatTimestamp(),
+          intro: topic.intro,
+          body: topic.body,
+          conclusion: topic.conclusion,
+          mnemonics: topic.mnemonics,
+          idPrefix: 'ver-prev',
+        });
+        nextVersions.push(backupVer);
+      }
 
       if (fileName.toLowerCase().endsWith('.json') || file.type === 'application/json') {
         const jsonText = await file.text();
@@ -768,28 +819,149 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             );
             return;
           }
-          const existingVersions = ensureTopicVersions(topic);
-          const nextVersions = [...existingVersions];
-          const nextMnemonics = match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics;
+          const baseIntro = ensureLegislativeIntro(
+            reorderIntroReusableFirst(cleanTopicContentArtifacts(match.intro)),
+            {
+              number: topic.number,
+              title: topic.title,
+              block: topic.block,
+              hasBodyContent: Boolean(stripHtmlToPlainText(match.body).trim()),
+            }
+          );
+          const baseBody = cleanTopicContentArtifacts(match.body);
+          const baseConclusion = cleanTopicContentArtifacts(match.conclusion);
+          const baseMnemonics = match.mnemonics.length > 0 ? match.mnemonics : topic.mnemonics;
+
+          const baseWords =
+            countWords(baseIntro) + countWords(baseBody) + countWords(baseConclusion);
+
+          if (importMode === 'summarize' && baseWords > 780) {
+            setPdfStepLabel('Sintetizando JSON a ~750 pal. (IA)...');
+            const condensed = await summarizeTopicContentWithAi({
+              topicNumber: topic.number,
+              topicTitle: topic.title,
+              block: topic.block,
+              intro: stripHtmlToPlainText(baseIntro),
+              body: stripHtmlToPlainText(baseBody),
+              conclusion: stripHtmlToPlainText(baseConclusion),
+              mnemonics: baseMnemonics.map((m) => ({ title: m.title, detail: m.detail })),
+              normativaDetails: (visibleNormativa.length > 0 ? visibleNormativa : normativa).map((n) => ({
+                code: n.code,
+                title: n.title,
+                quote: n.quote,
+              })),
+            });
+
+            const jsonBackupVer = buildTopicVersion({
+              versions: nextVersions,
+              originLabel: 'Base JSON (íntegro)',
+              displayDetail: fileName,
+              createdAt: formatTimestamp(),
+              intro: baseIntro,
+              body: baseBody,
+              conclusion: baseConclusion,
+              mnemonics: baseMnemonics,
+              idPrefix: 'ver-json-full',
+            });
+            nextVersions.push(jsonBackupVer);
+
+            const condensedBody = cleanTopicContentArtifacts(condensed.body);
+            const condensedConclusion = cleanTopicContentArtifacts(condensed.conclusion);
+            const condensedIntro = ensureLegislativeIntro(
+              reorderIntroReusableFirst(cleanTopicContentArtifacts(condensed.intro)),
+              {
+                number: topic.number,
+                title: topic.title,
+                block: topic.block,
+                hasBodyContent: Boolean(stripHtmlToPlainText(condensedBody).trim()),
+              }
+            );
+            const condensedMnemonics =
+              Array.isArray(condensed.mnemonics) && condensed.mnemonics.length > 0
+                ? condensed.mnemonics.map((m, idx) => ({
+                    id: `mn-json-sum-${Date.now()}-${idx}`,
+                    title: m.title,
+                    detail: m.detail,
+                  }))
+                : baseMnemonics;
+
+            const condensedVer = buildTopicVersion({
+              versions: nextVersions,
+              originLabel: 'JSON Resumido (≤750 p.)',
+              displayDetail: fileName,
+              createdAt: formatTimestamp(),
+              intro: condensedIntro,
+              body: condensedBody,
+              conclusion: condensedConclusion,
+              mnemonics: condensedMnemonics,
+              idPrefix: 'ver-json-sum',
+            });
+            nextVersions.push(condensedVer);
+
+            const condensedWords =
+              countWords(condensedIntro) +
+              countWords(condensedBody) +
+              countWords(condensedConclusion);
+            const condensedChars =
+              stripHtmlToPlainText(condensedIntro).trim().length +
+              stripHtmlToPlainText(condensedBody).trim().length +
+              stripHtmlToPlainText(condensedConclusion).trim().length;
+
+            onUpdateTopic(topic.id, {
+              intro: condensedIntro,
+              body: condensedBody,
+              conclusion: condensedConclusion,
+              jsonContent: match.jsonContent ?? match.body,
+              mnemonics: condensedMnemonics,
+              normativaCode: match.normativaCode || topic.normativaCode,
+              aulaApplication: match.aulaApplication || topic.aulaApplication,
+              tribunalTip: match.tribunalTip || topic.tribunalTip,
+              versions: nextVersions,
+              sources: newSourceId
+                ? [
+                    ...topic.sources,
+                    { id: newSourceId, name: fileName, pages: 'JSON', hasLocalFile: true },
+                  ]
+                : topic.sources,
+              status: 'ready',
+              lastModified: 'ahora',
+            });
+            onSaveNow();
+            setSummarySheetResult({
+              summaryText:
+                condensed.resumenFicha ||
+                `Archivo JSON "${fileName}" importado y sintetizado (${condensedWords} palabras · ${condensedChars} caracteres en Cajas 1–3).`,
+              wordCount: condensedWords,
+              charCount: condensedChars,
+              backupVersionId: jsonBackupVer.id,
+              backupVersionLabel: jsonBackupVer.label,
+            });
+            setSummarySheetOpen(true);
+            setVersionNotice(
+              `JSON "${fileName}" importado y resumido a ${condensedWords} palabras en Cajas 1–4.`
+            );
+            return;
+          }
+
           const jsonVer = buildTopicVersion({
             versions: nextVersions,
             originLabel: 'Base JSON',
             displayDetail: fileName,
             createdAt: formatTimestamp(),
-            intro: match.intro,
-            body: match.body,
-            conclusion: match.conclusion,
-            mnemonics: nextMnemonics,
+            intro: baseIntro,
+            body: baseBody,
+            conclusion: baseConclusion,
+            mnemonics: baseMnemonics,
             idPrefix: 'ver-json',
           });
           nextVersions.push(jsonVer);
 
           onUpdateTopic(topic.id, {
-            intro: match.intro,
-            body: match.body,
-            conclusion: match.conclusion,
+            intro: baseIntro,
+            body: baseBody,
+            conclusion: baseConclusion,
             jsonContent: match.jsonContent ?? match.body,
-            mnemonics: nextMnemonics,
+            mnemonics: baseMnemonics,
             normativaCode: match.normativaCode || topic.normativaCode,
             aulaApplication: match.aulaApplication || topic.aulaApplication,
             tribunalTip: match.tribunalTip || topic.tribunalTip,
@@ -809,37 +981,6 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           );
           return;
         }
-      }
-
-      const existingVersions = ensureTopicVersions(topic);
-      const nextVersions = [...existingVersions];
-
-      // Guardar copia de seguridad previa antes de empezar el relleno secuencial
-      const hasCurrentText =
-        stripHtmlToPlainText(topic.intro).trim().length > 0 ||
-        stripHtmlToPlainText(topic.body).trim().length > 0 ||
-        stripHtmlToPlainText(topic.conclusion).trim().length > 0;
-
-      const matchesAnySaved = existingVersions.some(
-        (v) =>
-          v.intro === topic.intro &&
-          v.body === topic.body &&
-          v.conclusion === topic.conclusion
-      );
-
-      if (hasCurrentText && !matchesAnySaved) {
-        nextVersions.push(
-          buildTopicVersion({
-            versions: nextVersions,
-            originLabel: 'Borrador previo',
-            createdAt: formatTimestamp(),
-            intro: topic.intro,
-            body: topic.body,
-            conclusion: topic.conclusion,
-            mnemonics: topic.mnemonics,
-            idPrefix: 'ver-prev',
-          })
-        );
       }
 
       const { pdfBase64, plainText } = await preparePdfFilePayload(file, fileName);
@@ -865,6 +1006,121 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
           ]
         : topic.sources;
 
+      if (importMode === 'summarize') {
+        setPdfStepLabel('Importando y resumiendo a ~750 pal. (IA)...');
+        const normativaDetailsForSum = (
+          visibleNormativa.length > 0 ? visibleNormativa : normativa
+        ).map((n) => ({
+          code: n.code,
+          title: n.title,
+          quote: n.quote,
+        }));
+
+        let condensed;
+        if (plainText && plainText.trim()) {
+          condensed = await summarizeTopicContentWithAi({
+            topicNumber: topic.number,
+            topicTitle: topic.title,
+            block: topic.block,
+            intro: '',
+            body: '',
+            conclusion: '',
+            mnemonics: [],
+            normativaDetails: normativaDetailsForSum,
+            attachedPdfText: plainText,
+          });
+        } else {
+          const pdfSummary = await summarizePdfIntoTopicBoxes({
+            file,
+            fileName,
+            specialty: specialtyObj.label,
+            normativaList: normativaCodes,
+            fallbackNumber: topic.number,
+            mode: 'summary',
+          });
+          condensed = await summarizeTopicContentWithAi({
+            topicNumber: topic.number,
+            topicTitle: topic.title,
+            block: topic.block,
+            intro: stripHtmlToPlainText(pdfSummary.intro ?? ''),
+            body: stripHtmlToPlainText(pdfSummary.body ?? ''),
+            conclusion: stripHtmlToPlainText(pdfSummary.conclusion ?? ''),
+            mnemonics: Array.isArray(pdfSummary.mnemonics) ? pdfSummary.mnemonics : [],
+            normativaDetails: normativaDetailsForSum,
+          });
+        }
+
+        const cleanedCondensedBody = cleanTopicContentArtifacts(condensed.body);
+        const cleanedCondensedConclusion = cleanTopicContentArtifacts(condensed.conclusion);
+        const orderedCondensedIntro = ensureLegislativeIntro(
+          reorderIntroReusableFirst(cleanTopicContentArtifacts(condensed.intro)),
+          {
+            number: topic.number,
+            title: topic.title,
+            block: topic.block,
+            hasBodyContent: Boolean(stripHtmlToPlainText(cleanedCondensedBody).trim()),
+          }
+        );
+        const nextMnemonics =
+          Array.isArray(condensed.mnemonics) && condensed.mnemonics.length > 0
+            ? condensed.mnemonics.map((m, idx) => ({
+                id: `mn-pdf-sum-${Date.now()}-${idx}`,
+                title: m.title,
+                detail: m.detail,
+              }))
+            : topic.mnemonics;
+
+        const aiSumVersion = buildTopicVersion({
+          versions: nextVersions,
+          originLabel: 'PDF Resumido (≤750 p.)',
+          displayDetail: fileName,
+          createdAt: formatTimestamp(),
+          intro: orderedCondensedIntro,
+          body: cleanedCondensedBody,
+          conclusion: cleanedCondensedConclusion,
+          mnemonics: nextMnemonics,
+          idPrefix: 'ver-pdf-sum',
+        });
+        nextVersions.push(aiSumVersion);
+
+        const condensedWords =
+          countWords(orderedCondensedIntro) +
+          countWords(cleanedCondensedBody) +
+          countWords(cleanedCondensedConclusion);
+        const condensedChars =
+          stripHtmlToPlainText(orderedCondensedIntro).trim().length +
+          stripHtmlToPlainText(cleanedCondensedBody).trim().length +
+          stripHtmlToPlainText(cleanedCondensedConclusion).trim().length;
+
+        onUpdateTopic(topic.id, {
+          intro: orderedCondensedIntro,
+          body: cleanedCondensedBody,
+          conclusion: cleanedCondensedConclusion,
+          jsonContent: undefined,
+          mnemonics: nextMnemonics,
+          versions: nextVersions,
+          sources: nextSources,
+          status: 'ready',
+          lastModified: 'ahora',
+        });
+        onSaveNow();
+        setSummarySheetResult({
+          summaryText:
+            condensed.resumenFicha ||
+            `Documento "${fileName}" importado y sintetizado (${condensedWords} palabras · ${condensedChars} caracteres en Cajas 1–3) ajustado a 2 caras de examen.`,
+          wordCount: condensedWords,
+          charCount: condensedChars,
+          backupVersionId: backupVer?.id,
+          backupVersionLabel: backupVer?.label,
+        });
+        setSummarySheetOpen(true);
+        setVersionNotice(
+          `Archivo "${fileName}" importado y resumido directamente a ${condensedWords} palabras en Cajas 1–4.`
+        );
+        return;
+      }
+
+      // Modo íntegro: volcado secuencial en 4 cajas
       // 1. Caja 1 (secuencial)
       setPdfStepLabel('Rellenando Caja 1/4 (Introducción)...');
       const resIntro = await extractPdfSingleBoxWithAi({ ...basePayload, box: 'intro' });
@@ -941,7 +1197,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
       });
       onSaveNow();
       setVersionNotice(
-        `Contenido íntegro de "${fileName}" volcado secuencialmente en Cajas 1–4 ("${aiVersion.label}"). Usa el botón verde "Resumir contenido con IA" arriba cuando quieras sintetizarlo.`
+        `Contenido íntegro de "${fileName}" volcado secuencialmente en Cajas 1–4 ("${aiVersion.label}"). Usa el botón verde "Resumir con IA" cuando quieras sintetizarlo.`
       );
     } catch (err: unknown) {
       setAiError(
@@ -953,8 +1209,10 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     }
   };
 
-  const handleAutoSummarizeFromExistingOrUpload = () => {
+  const handleOpenFileImport = (mode: 'full' | 'summarize') => {
     setAiError(null);
+    pendingPdfImportModeRef.current = mode;
+    setCreateMenuOpen(false);
     summarizePdfInputRef.current?.click();
   };
 
@@ -964,7 +1222,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
     e.target.value = '';
     const srcId = `src-${Date.now()}`;
     await savePdfBlob(srcId, file, file.name, topic.id);
-    await runSummarizeOnBlob(file, file.name, srcId);
+    await runSummarizeOnBlob(file, file.name, srcId, pendingPdfImportModeRef.current);
   };
 
   const handleSaveNewVersion = () => {
@@ -1408,31 +1666,15 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 </button>
               </div>
 
-              {/* Botón de Menú Agrupado solo en móvil (< 768px) */}
-              <button
-                type="button"
-                onClick={() => setMobileToolsOpen((v) => !v)}
-                aria-expanded={mobileToolsOpen}
-                className="md:hidden min-h-[40px] px-3 py-1.5 rounded-lg bg-slateBlue text-white font-semibold flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-              >
-                <MoreHorizontal className="w-4 h-4 shrink-0" />
-                <span>IA y Descargar Tema</span>
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    mobileToolsOpen ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              {/* Botón Único Principal de Descarga Unificada (md+) */}
-              <div className="hidden md:block relative" ref={exportMenuRef}>
+              {/* Botón Único Principal de Descarga Unificada (móvil y escritorio) */}
+              <div className="relative" ref={exportMenuRef}>
                 <button
                   type="button"
                   onClick={() => setExportMenuOpen((v) => !v)}
                   aria-expanded={exportMenuOpen}
                   aria-haspopup="menu"
                   title="Descargar el tema completo uniendo Introducción (Caja 1) + Desarrollo (Caja 2) + Conclusión (Caja 3)"
-                  className="px-3.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+                  className="min-h-[40px] md:min-h-0 px-3 sm:px-3.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
                 >
                   <Download className="w-3.5 h-3.5 shrink-0" />
                   <span>{docxExporting ? 'Generando Word...' : 'Descargar Tema Completo'}</span>
@@ -1442,7 +1684,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 {exportMenuOpen && (
                   <div
                     role="menu"
-                    className="absolute right-0 top-full mt-1.5 w-60 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                    className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-60 max-w-[calc(100vw-2.5rem)] bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
                   >
                     <button
                       type="button"
@@ -1476,232 +1718,208 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Fila 3 Escritorio (md+): Herramientas de IA */}
-            <div className="hidden md:flex flex-wrap items-center gap-1.5 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                disabled={pdfSummarizing}
-                onClick={handleAutoSummarizeFromExistingOrUpload}
-                title="Selecciona un PDF (o TXT/JSON) para volcar su contenido íntegro y completo en las Cajas 1–4. Después puedes resumirlo con el botón verde de al lado."
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight/80 hover:bg-blue-100 border border-slateBlue/25 text-slateBlue font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-              >
-                {pdfSummarizing ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Sparkles className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {pdfSummarizing
-                    ? (pdfStepLabel ?? 'Volcando contenido íntegro...')
-                    : 'Autocompletar Cajas 1–4 desde PDF'}
-                </span>
-              </button>
+            {/* Fila 3 (Móvil 2x2 y Escritorio 1 fila): 4 Botones Unificados */}
+            {(() => {
+              const hasOfficialBase = INITIAL_TOPICS.some(
+                (t) => t.id === topic.id || t.number === topic.number
+              );
+              return (
+                <div className="grid grid-cols-2 md:flex md:flex-wrap items-center gap-2 pt-2.5 border-t border-slate-100">
+                  {/* Botón 1: Crear / Cargar Tema (desplegable unificado) */}
+                  <div className="relative" ref={createMenuRef}>
+                    <button
+                      type="button"
+                      disabled={pdfSummarizing || overwritingAi}
+                      onClick={() => setCreateMenuOpen((v) => !v)}
+                      aria-expanded={createMenuOpen}
+                      aria-haspopup="menu"
+                      title="Importar desde PDF/archivo (resumido o íntegro), redactar desde cero con IA o cargar plantilla oficial"
+                      className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
+                    >
+                      {pdfSummarizing || overwritingAi ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {pdfSummarizing
+                          ? (pdfStepLabel ?? 'Importando...')
+                          : overwritingAi
+                            ? 'Redactando con IA...'
+                            : 'Crear / Cargar Tema'}
+                      </span>
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 shrink-0 transition-transform ${
+                          createMenuOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
 
-              <button
-                type="button"
-                disabled={summarizingContentAi || overwritingAi}
-                onClick={() => void handleExecuteSummarizeContentAi()}
-                title="Sintetiza como un experto todo el contenido del tema/PDF en las cajas ajustado al límite de ~750 palabras / ~4.500 caracteres"
-                className="px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
-              >
-                {summarizingContentAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Minimize2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {summarizingContentAi ? 'Sintetizando con IA...' : 'Resumir contenido con IA'}
-                </span>
-              </button>
+                    {createMenuOpen && (
+                      <div
+                        role="menu"
+                        className="absolute left-0 top-full mt-1.5 w-80 max-w-[calc(100vw-2.5rem)] bg-white rounded-xl border border-slate-200 shadow-lg py-1.5 z-40 divide-y divide-slate-100"
+                      >
+                        <div className="py-0.5">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={pdfSummarizing}
+                            onClick={() => handleOpenFileImport('summarize')}
+                            className="w-full px-3.5 py-2 text-left hover:bg-salviaLight/40 flex items-start gap-2.5 cursor-pointer"
+                          >
+                            <Minimize2 className="w-4 h-4 text-salvia shrink-0 mt-0.5" />
+                            <div>
+                              <span className="block text-xs font-bold text-ink">
+                                PDF / archivo → Directo a ~750 pal. (IA)
+                              </span>
+                              <span className="block text-[10.5px] text-inkMuted leading-snug">
+                                Sube tu tema y lo resume automáticamente al formato de 2 caras en un solo paso.
+                              </span>
+                            </div>
+                          </button>
 
-              <button
-                type="button"
-                disabled={overwritingAi || summarizingContentAi}
-                onClick={handleRequestOverwriteWithAi}
-                title="Generar y sobrescribir las Cajas 1 a 4 con IA usando tus fuentes y la Normativa Foral de Navarra"
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlue text-white hover:bg-blue-900 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
-              >
-                {overwritingAi ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Wand2 className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {overwritingAi ? 'Redactando con IA...' : 'Sobrescribir desarrollo con IA'}
-                </span>
-              </button>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={pdfSummarizing}
+                            onClick={() => handleOpenFileImport('full')}
+                            className="w-full px-3.5 py-2 text-left hover:bg-slateBlueLight/50 flex items-start gap-2.5 cursor-pointer"
+                          >
+                            <FileText className="w-4 h-4 text-slateBlue shrink-0 mt-0.5" />
+                            <div>
+                              <span className="block text-xs font-bold text-ink">
+                                PDF / JSON → Volcar contenido íntegro
+                              </span>
+                              <span className="block text-[10.5px] text-inkMuted leading-snug">
+                                Extrae todo el documento sin recortes en las Cajas 1–4 para editarlo tú.
+                              </span>
+                            </div>
+                          </button>
+                        </div>
 
-              <div className="relative group">
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => void handleRequestAiFeedback()}
-                  aria-describedby="tooltip-feedback-navarra"
-                  className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-                >
-                  <Zap className="w-3.5 h-3.5 shrink-0" />
-                  <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
-                </button>
+                        <div className="py-0.5">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={overwritingAi || summarizingContentAi}
+                            onClick={() => {
+                              setCreateMenuOpen(false);
+                              handleRequestOverwriteWithAi();
+                            }}
+                            className="w-full px-3.5 py-2 text-left hover:bg-slateBlueLight/50 flex items-start gap-2.5 cursor-pointer"
+                          >
+                            <Wand2 className="w-4 h-4 text-slateBlue shrink-0 mt-0.5" />
+                            <div>
+                              <span className="block text-xs font-bold text-ink">
+                                Redactar desde cero con IA (Navarra)
+                              </span>
+                              <span className="block text-[10.5px] text-inkMuted leading-snug">
+                                Genera las Cajas 1–4 usando tus fuentes adjuntas y la Normativa Foral.
+                              </span>
+                            </div>
+                          </button>
 
-                <div
-                  id="tooltip-feedback-navarra"
-                  role="tooltip"
-                  className="pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-0 sm:left-1/2 sm:-translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
-                >
-                  <div className="hidden sm:block absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
-                  <p className="font-bold text-white mb-1 flex items-center gap-1">
-                    <Zap className="w-3 h-3 text-amber-300 shrink-0" />
-                    <span>Evaluador Experto · Tribunal Navarra</span>
-                  </p>
-                  <p className="text-slate-200">
-                    Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
-                  </p>
-                </div>
-              </div>
+                          <button
+                            type="button"
+                            role="menuitem"
+                            disabled={!hasOfficialBase}
+                            onClick={() => {
+                              setCreateMenuOpen(false);
+                              handleLoadOfficialDevelopedTopic();
+                            }}
+                            className="w-full px-3.5 py-2 text-left hover:bg-emerald-50 disabled:opacity-50 disabled:hover:bg-transparent flex items-start gap-2.5 cursor-pointer disabled:cursor-not-allowed"
+                          >
+                            <BookOpen className="w-4 h-4 text-salvia shrink-0 mt-0.5" />
+                            <div>
+                              <span className="block text-xs font-bold text-ink">
+                                Cargar plantilla oficial (~750 pal.)
+                              </span>
+                              <span className="block text-[10.5px] text-inkMuted leading-snug">
+                                {hasOfficialBase
+                                  ? 'Restaura el desarrollo base incluido en la app para este tema.'
+                                  : 'No hay plantilla precargada para este tema; usa PDF o IA.'}
+                              </span>
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
 
-              <button
-                type="button"
-                disabled={mnemonicLoading}
-                onClick={() => void handleSuggestMnemonic()}
-                className="px-2.5 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
-                <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleLoadOfficialDevelopedTopic}
-                title="Cargar el desarrollo oficial completo (~750 palabras) con LOMLOE, Decreto Foral 67/2022 y bibliografía 2019–2026"
-                className="px-2.5 py-1.5 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-emerald-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5 text-salvia shrink-0" />
-                <span>Cargar tema oficial (~750 pal.)</span>
-              </button>
-            </div>
-
-            {/* Menú desplegable limpio en móvil para Acciones IA y Descarga Completa */}
-            {mobileToolsOpen && (
-              <div className="md:hidden grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    handleLoadOfficialDevelopedTopic();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-300 font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <BookOpen className="w-4 h-4 text-salvia shrink-0" />
-                  <span>Cargar tema oficial (~750 pal.)</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={pdfSummarizing}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    handleAutoSummarizeFromExistingOrUpload();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlueLight/80 text-slateBlue border border-slateBlue/25 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {pdfSummarizing ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>
-                    {pdfSummarizing ? (pdfStepLabel ?? 'Volcando PDF...') : 'Autocompletar Cajas 1–4 desde PDF'}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={summarizingContentAi || overwritingAi}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    void handleExecuteSummarizeContentAi();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-salvia text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {summarizingContentAi ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Minimize2 className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{summarizingContentAi ? 'Sintetizando...' : 'Resumir contenido con IA'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={overwritingAi || summarizingContentAi}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    handleRequestOverwriteWithAi();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlue text-white font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  {overwritingAi ? (
-                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-                  ) : (
-                    <Wand2 className="w-4 h-4 shrink-0" />
-                  )}
-                  <span>{overwritingAi ? 'Redactando con IA...' : 'Sobrescribir con IA'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={aiLoading}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    void handleRequestAiFeedback();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 shrink-0" />
-                  <span>{aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={mnemonicLoading}
-                  onClick={() => {
-                    setMobileToolsOpen(false);
-                    void handleSuggestMnemonic();
-                  }}
-                  className="min-h-[44px] px-3 py-2 rounded-lg bg-paperDark text-ink border border-slate-200 font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
-                >
-                  <Sparkles className="w-4 h-4 text-amberAlert shrink-0" />
-                  <span>{mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}</span>
-                </button>
-
-                <div className="grid grid-cols-2 gap-2">
+                  {/* Botón 2: Resumir a ~750 pal. (IA) */}
                   <button
                     type="button"
-                    onClick={() => {
-                      onSaveNow();
-                      setMobileToolsOpen(false);
-                      setShowPdfPreview(true);
-                    }}
-                    className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    disabled={summarizingContentAi || overwritingAi || pdfSummarizing}
+                    onClick={() => void handleExecuteSummarizeContentAi()}
+                    title="Sintetiza el contenido actual del editor (o PDFs adjuntos) al límite de ~750 palabras / ~4.500 caracteres"
+                    className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap shadow-xs disabled:opacity-60 cursor-pointer"
                   >
-                    <FileDown className="w-4 h-4 text-red-600 shrink-0" />
-                    <span>Tema Completo PDF</span>
+                    {summarizingContentAi ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : (
+                      <Minimize2 className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {summarizingContentAi ? 'Sintetizando...' : 'Resumir a ~750 pal. (IA)'}
+                    </span>
                   </button>
+
+                  {/* Botón 3: Feedback IA Navarra */}
+                  <div className="relative group w-full md:w-auto">
+                    <button
+                      type="button"
+                      disabled={aiLoading}
+                      onClick={() => void handleRequestAiFeedback()}
+                      aria-describedby="tooltip-feedback-navarra"
+                      className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                    >
+                      {aiLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Zap className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span className="truncate">
+                        {aiLoading ? 'Analizando...' : 'Feedback IA Navarra'}
+                      </span>
+                    </button>
+
+                    <div
+                      id="tooltip-feedback-navarra"
+                      role="tooltip"
+                      className="hidden md:block pointer-events-none opacity-0 invisible group-hover:opacity-100 group-hover:visible group-focus-within:opacity-100 group-focus-within:visible transition-all duration-150 absolute left-1/2 -translate-x-1/2 top-full mt-2 w-72 z-40 rounded-xl bg-ink text-white p-3 shadow-lg border border-slate-700 text-[11px] leading-relaxed"
+                    >
+                      <div className="absolute -top-1.5 left-1/2 -translate-x-1/2 w-3 h-3 bg-ink rotate-45 border-l border-t border-slate-700" />
+                      <p className="font-bold text-white mb-1 flex items-center gap-1">
+                        <Zap className="w-3 h-3 text-amber-300 shrink-0" />
+                        <span>Evaluador Experto · Tribunal Navarra</span>
+                      </p>
+                      <p className="text-slate-200">
+                        Revisa tu borrador completo frente a la normativa foral (DF 67/2022, OF 64/2022 y DF 72/2021), destaca puntos fuertes y sugiere mejoras concretas para optimizar las 750 palabras del examen.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Botón 4: Sugerir Mnemotecnia */}
                   <button
                     type="button"
-                    disabled={docxExporting}
-                    onClick={() => {
-                      onSaveNow();
-                      setMobileToolsOpen(false);
-                      void handleExportDocx();
-                    }}
-                    className="min-h-[44px] px-3 py-2 rounded-lg bg-white border border-slate-300 text-ink font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60 cursor-pointer"
+                    disabled={mnemonicLoading}
+                    onClick={() => void handleSuggestMnemonic()}
+                    title="Generar reglas mnemotécnicas y acrónimos con IA a partir de la Caja 2 y añadirlos a la Caja 4"
+                    className="w-full md:w-auto min-h-[40px] md:min-h-0 px-2.5 sm:px-3 py-1.5 rounded-lg bg-paperDark text-ink border border-slate-200 hover:bg-slate-200 font-semibold flex items-center justify-center md:justify-start gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
                   >
-                    <FileText className="w-4 h-4 text-blue-600 shrink-0" />
-                    <span>Tema Completo Word</span>
+                    {mnemonicLoading ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amberAlert shrink-0" />
+                    ) : (
+                      <Sparkles className="w-3.5 h-3.5 text-amberAlert shrink-0" />
+                    )}
+                    <span className="truncate">
+                      {mnemonicLoading ? 'Creando...' : 'Sugerir Mnemotecnia'}
+                    </span>
                   </button>
                 </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
 
@@ -1800,21 +2018,23 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 />
               </button>
               <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    const backup = (topic.versions ?? []).find(
-                      (v) => v.id === summarySheetResult.backupVersionId
-                    );
-                    if (backup) {
-                      handleRestoreVersion(backup);
-                    }
-                  }}
-                  className="px-2.5 py-1 rounded-md bg-paperDark hover:bg-slate-200 border border-slate-300 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <RotateCcw className="w-3 h-3" />
-                  <span>Restaurar copia previa</span>
-                </button>
+                {summarySheetResult.backupVersionId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const backup = (topic.versions ?? []).find(
+                        (v) => v.id === summarySheetResult.backupVersionId
+                      );
+                      if (backup) {
+                        handleRestoreVersion(backup);
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-md bg-paperDark hover:bg-slate-200 border border-slate-300 text-[11px] font-semibold text-ink inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Restaurar copia previa</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSummarySheetResult(null)}
@@ -1828,10 +2048,12 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
             {summarySheetOpen && (
               <div className="rounded-lg bg-salviaLight/35 border border-salvia/20 p-2.5 text-xs text-ink space-y-1">
                 <p className="leading-relaxed">{summarySheetResult.summaryText}</p>
-                <p className="text-[10.5px] text-inkMuted">
-                  Copia de seguridad guardada automáticamente como:{' '}
-                  <strong>{summarySheetResult.backupVersionLabel}</strong>.
-                </p>
+                {summarySheetResult.backupVersionLabel && (
+                  <p className="text-[10.5px] text-inkMuted">
+                    Copia de seguridad guardada automáticamente como:{' '}
+                    <strong>{summarySheetResult.backupVersionLabel}</strong>.
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -2248,7 +2470,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }
                 onSave={onSaveNow}
                 minHeightClass="min-h-[160px]"
-                scrollClass="max-h-[340px] overflow-y-auto custom-scroll"
+                scrollClass="editor-scroll-compact max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -2325,7 +2547,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }
                 onSave={onSaveNow}
                 minHeightClass="min-h-[280px]"
-                scrollClass="max-h-[450px] overflow-y-auto custom-scroll"
+                scrollClass="editor-scroll-tall max-h-[450px] overflow-y-auto custom-scroll"
                 accentColor="salvia"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>
@@ -2383,7 +2605,7 @@ export const ScreenWorkspace: React.FC<ScreenWorkspaceProps> = ({
                 }
                 onSave={onSaveNow}
                 minHeightClass="min-h-[160px]"
-                scrollClass="max-h-[340px] overflow-y-auto custom-scroll"
+                scrollClass="editor-scroll-compact max-h-[340px] overflow-y-auto custom-scroll"
                 accentColor="blue"
                 baseFontSize={baseFontSize}
                 onBaseFontSizeChange={(size) =>

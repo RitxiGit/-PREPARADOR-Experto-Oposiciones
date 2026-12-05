@@ -2,6 +2,8 @@ export type ScreenId = 1 | 2 | 3 | 4 | 5;
 
 export type SpecialtyId = 'geografia-historia';
 
+export type DisplayScaleSize = 'M' | 'L' | 'XL';
+
 export interface SpecialtyOption {
   id: SpecialtyId;
   label: string;
@@ -146,5 +148,7 @@ export interface AppState {
   streakDays: number;
   completedReviewMilestones: Record<string, boolean>;
   blankSheet: BlankSheetSession;
+  textSize?: DisplayScaleSize;
+  viewSize?: DisplayScaleSize;
   lastUpdatedAt?: number;
 }
