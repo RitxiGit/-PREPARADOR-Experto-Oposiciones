@@ -14,7 +14,7 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 function getAiClient(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -225,6 +225,26 @@ function sendGeminiErrorResponse(
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '60mb' }));
+
+  app.use('/api', (req, res, next) => {
+    const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim() || '*';
+    res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.json({
+      ok: true,
+      service: 'oponavarra-api',
+      hasApiKey: Boolean(process.env.GEMINI_API_KEY),
+    });
+  });
 
   app.post('/api/gemini/feedback', async (req, res) => {
     try {
@@ -1475,7 +1495,7 @@ ${EXPERT_BOLD_ITALIC_RULES}
 
       const extraPdfBlock =
         typeof attachedPdfText === 'string' && attachedPdfText.trim()
-          ? `\n\n[CONTENIDO COMPLETO DEL PDF ADJUNTO]\n${attachedPdfText.trim().slice(0, 180000)}`
+          ? `\n\n[CONTENIDO COMPLETO DEL PDF ADJUNTO]\n${attachedPdfText.trim().slice(0, 55000)}`
           : '';
 
       const prompt = `Actúa como catedrático experto en didáctica y síntesis de contenidos para las oposiciones de Geografía e Historia (AGEH · Educación Secundaria · Comunidad Foral de Navarra).
@@ -1490,13 +1510,13 @@ ${buildCanonicalNormativaReference(normativaLines)}
 
 CONTENIDO COMPLETO DEL TEMA / PDF A SINTETIZAR:
 [CAJA 1 ACTUAL]
-${String(intro ?? '').slice(0, 50000)}
+${String(intro ?? '').slice(0, 25000)}
 
 [CAJA 2 ACTUAL]
-${String(body ?? '').slice(0, 160000)}
+${String(body ?? '').slice(0, 65000)}
 
 [CAJA 3 ACTUAL]
-${String(conclusion ?? '').slice(0, 50000)}
+${String(conclusion ?? '').slice(0, 25000)}
 
 [CAJA 4 - MNEMOTECNIAS]
 ${mnemonicsText}${extraPdfBlock}
@@ -1594,6 +1614,7 @@ ${c2}
 ${c3}`;
 
         const trimResp = await generateContentWithRetry(ai, {
+          model: DEFAULT_FALLBACK_AI_MODEL,
           contents: trimPrompt,
           config: {
             responseMimeType: 'application/json',

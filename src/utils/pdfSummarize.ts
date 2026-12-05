@@ -36,6 +36,13 @@ export interface CondensedTopicAiPayload {
 
 const CLIENT_RETRY_DELAYS_MS = [1500, 3000];
 
+function resolveApiUrl(url: string): string {
+  const configuredBase = String(import.meta.env?.VITE_API_BASE_URL ?? '').trim().replace(/\/+$/, '');
+  if (!configuredBase) return url;
+  if (/^https?:\/\//i.test(url)) return url;
+  return `${configuredBase}${url.startsWith('/') ? url : `/${url}`}`;
+}
+
 export function cleanAndParseJsonText<T>(rawText: string): T {
   let cleaned = (rawText ?? '').trim();
   if (cleaned.startsWith('<')) {
@@ -64,12 +71,13 @@ export async function safePostApiJson<T>(
   payload: unknown,
   defaultErrorMessage: string
 ): Promise<T> {
+  const targetUrl = resolveApiUrl(url);
   let lastError: Error | null = null;
 
   for (let attempt = 0; attempt <= CLIENT_RETRY_DELAYS_MS.length; attempt += 1) {
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await fetch(targetUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
@@ -98,8 +106,12 @@ export async function safePostApiJson<T>(
         continue;
       }
       if (response.status === 404 || response.status === 405) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        const isStaticPages = /github\.io|netlify\.app|pages\.dev/i.test(host);
         throw new Error(
-          'La ruta del asistente IA no está disponible en este servidor (requiere ejecutar el backend Node/Express).'
+          isStaticPages
+            ? 'Estás abriendo la versión estática (sin servidor Node/Express), donde las funciones de IA no pueden ejecutarse solas. Usa la URL de AI Studio o conecta VITE_API_BASE_URL a tu backend Node (server.ts).'
+            : 'La ruta del asistente IA no está disponible en este servidor estático (requiere ejecutar el backend Node/Express con npm run dev o npm start).'
         );
       }
       throw new Error(
