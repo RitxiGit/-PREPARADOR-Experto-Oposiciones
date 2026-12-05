@@ -34,13 +34,13 @@ export interface CondensedTopicAiPayload {
   resumenFicha: string;
 }
 
-const CLIENT_RETRY_DELAYS_MS = [2000, 4000, 8000];
+const CLIENT_RETRY_DELAYS_MS = [1500, 3000];
 
 export function cleanAndParseJsonText<T>(rawText: string): T {
   let cleaned = (rawText ?? '').trim();
   if (cleaned.startsWith('<')) {
     throw new Error(
-      'El servicio de IA devolvió una respuesta HTML en lugar de JSON. Verifica que los archivos adjuntos no sean demasiado pesados o recarga la página.'
+      'El servicio de IA devolvió HTML en lugar de JSON (tiempo de espera agotado o servidor API no activo). Vuelve a intentarlo en unos segundos.'
     );
   }
   cleaned = cleaned
@@ -88,12 +88,22 @@ export async function safePostApiJson<T>(
 
     const rawText = await response.text();
     if (rawText.trimStart().startsWith('<')) {
-      if ((response.status === 503 || response.status === 429) && attempt < CLIENT_RETRY_DELAYS_MS.length) {
+      const isProxyTransient =
+        response.status === 502 ||
+        response.status === 503 ||
+        response.status === 504 ||
+        response.status === 429;
+      if (isProxyTransient && attempt < CLIENT_RETRY_DELAYS_MS.length) {
         await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
         continue;
       }
+      if (response.status === 404 || response.status === 405) {
+        throw new Error(
+          'La ruta del asistente IA no está disponible en este servidor (requiere ejecutar el backend Node/Express).'
+        );
+      }
       throw new Error(
-        'El endpoint de IA devolvió una página HTML en lugar de JSON. Recarga la aplicación o reduce el tamaño de los PDFs adjuntos.'
+        `El servicio de IA tardó demasiado o devolvió una respuesta HTML (HTTP ${response.status}). Inténtalo de nuevo o reduce archivos adjuntos muy pesados.`
       );
     }
 
@@ -101,7 +111,13 @@ export async function safePostApiJson<T>(
     try {
       parsed = cleanAndParseJsonText<Record<string, unknown>>(rawText);
     } catch (err: unknown) {
-      if ((response.status === 503 || response.status === 429) && attempt < CLIENT_RETRY_DELAYS_MS.length) {
+      if (
+        (response.status === 502 ||
+          response.status === 503 ||
+          response.status === 504 ||
+          response.status === 429) &&
+        attempt < CLIENT_RETRY_DELAYS_MS.length
+      ) {
         await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));
         continue;
       }
@@ -121,7 +137,11 @@ export async function safePostApiJson<T>(
         : defaultErrorMessage;
     lastError = new Error(errMsg);
 
-    const retryable = response.status === 503 || response.status === 429;
+    const retryable =
+      response.status === 502 ||
+      response.status === 503 ||
+      response.status === 504 ||
+      response.status === 429;
     const serverExhausted = parsed.retryExhausted === true;
     if (retryable && !serverExhausted && attempt < CLIENT_RETRY_DELAYS_MS.length) {
       await new Promise((resolve) => setTimeout(resolve, CLIENT_RETRY_DELAYS_MS[attempt]));

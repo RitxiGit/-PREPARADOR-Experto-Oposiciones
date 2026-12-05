@@ -3,7 +3,13 @@ import express from 'express';
 import path from 'path';
 import zlib from 'zlib';
 import { fileURLToPath } from 'url';
-import { GoogleGenAI, Type, type GenerateContentParameters, type GenerateContentResponse } from '@google/genai';
+import {
+  GoogleGenAI,
+  ThinkingLevel,
+  Type,
+  type GenerateContentParameters,
+  type GenerateContentResponse,
+} from '@google/genai';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,16 +60,19 @@ function isRetryableGeminiError(err: unknown): boolean {
     if (
       rec.status === 503 ||
       rec.status === 429 ||
+      rec.status === 504 ||
       rec.code === 503 ||
       rec.code === 429 ||
+      rec.code === 504 ||
       rec.statusCode === 503 ||
-      rec.statusCode === 429
+      rec.statusCode === 429 ||
+      rec.statusCode === 504
     ) {
       return true;
     }
   }
   const msg = err instanceof Error ? err.message : String(err);
-  return /503|429|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|high demand|too many requests|service unavailable/i.test(
+  return /503|429|504|TIMEOUT|ETIMEDOUT|ECONNRESET|UNAVAILABLE|RESOURCE_EXHAUSTED|overloaded|high demand|too many requests|service unavailable|tiempo de espera/i.test(
     msg
   );
 }
@@ -71,17 +80,21 @@ function isRetryableGeminiError(err: unknown): boolean {
 interface RetryOptions {
   retryDelaysMs?: number[];
   fallbackModel?: string;
+  primaryTimeoutMs?: number;
+  fallbackTimeoutMs?: number;
 }
 
 function sanitizeConfigForModel(
   config: GenerateContentParameters['config'],
   model: string
 ): GenerateContentParameters['config'] {
-  if (!config) return config;
   const isGemini3Or4 = /^gemini-[34]/.test(model);
-  const rest = { ...config };
+  const rest = { ...(config ?? {}) };
   if (!isGemini3Or4) {
     delete rest.thinkingConfig;
+  } else if (/^gemini-4-/.test(model) && !rest.thinkingConfig) {
+    // Minimizar latencia en Gemini 4 para evitar timeouts de proxy HTTP (~60s)
+    rest.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
   }
   if (/^gemini-4-/.test(model)) {
     delete rest.temperature;
@@ -94,7 +107,27 @@ function sanitizeConfigForModel(
 
 const DEFAULT_AI_MODEL = 'gemini-4-hydrogen';
 const DEFAULT_FALLBACK_AI_MODEL = 'gemini-3.1-flash-lite';
-const DEFAULT_RETRY_DELAYS_MS = [2000, 4000, 8000];
+const DEFAULT_RETRY_DELAYS_MS = [1200];
+const DEFAULT_PRIMARY_TIMEOUT_MS = 16000;
+const DEFAULT_FALLBACK_TIMEOUT_MS = 28000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`TIMEOUT: ${label} excedió ${Math.round(timeoutMs / 1000)}s.`));
+    }, timeoutMs);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
 
 function buildCanonicalNormativaReference(
   customLines: string
@@ -133,33 +166,39 @@ async function generateContentWithRetry(
   const primaryModel = params.model ?? DEFAULT_AI_MODEL;
   const fallbackModel = options?.fallbackModel ?? DEFAULT_FALLBACK_AI_MODEL;
   const retryDelaysMs = options?.retryDelaysMs ?? DEFAULT_RETRY_DELAYS_MS;
+  const primaryTimeoutMs = options?.primaryTimeoutMs ?? DEFAULT_PRIMARY_TIMEOUT_MS;
+  const fallbackTimeoutMs = options?.fallbackTimeoutMs ?? DEFAULT_FALLBACK_TIMEOUT_MS;
 
-  const attemptPlan: Array<{ model: string; delayAfterFailMs: number }> = [];
+  const attemptPlan: Array<{ model: string; delayAfterFailMs: number; timeoutMs: number }> = [];
   for (const delay of retryDelaysMs) {
-    attemptPlan.push({ model: primaryModel, delayAfterFailMs: delay });
+    attemptPlan.push({ model: primaryModel, delayAfterFailMs: delay, timeoutMs: primaryTimeoutMs });
   }
-  attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 0 });
+  attemptPlan.push({ model: fallbackModel, delayAfterFailMs: 0, timeoutMs: fallbackTimeoutMs });
 
   let lastError: unknown;
   for (let i = 0; i < attemptPlan.length; i += 1) {
-    const { model, delayAfterFailMs } = attemptPlan[i];
+    const { model, delayAfterFailMs, timeoutMs } = attemptPlan[i];
     try {
-      return await ai.models.generateContent({
-        ...params,
-        model,
-        config: sanitizeConfigForModel(params.config, model),
-      });
+      return await withTimeout(
+        ai.models.generateContent({
+          ...params,
+          model,
+          config: sanitizeConfigForModel(params.config, model),
+        }),
+        timeoutMs,
+        model
+      );
     } catch (err: unknown) {
       lastError = err;
       const isLast = i === attemptPlan.length - 1;
-      const isModelNotFound =
-        /\b404\b|NOT_FOUND/i.test(err instanceof Error ? err.message : String(err)) &&
-        model !== fallbackModel;
-      if ((!isRetryableGeminiError(err) && !isModelNotFound) || isLast) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isModelNotFound = /\b404\b|NOT_FOUND/i.test(msg) && model !== fallbackModel;
+      const isTimedOut = /^TIMEOUT:/i.test(msg) && model !== fallbackModel;
+      if ((!isRetryableGeminiError(err) && !isModelNotFound && !isTimedOut) || isLast) {
         throw err;
       }
-      if (isModelNotFound) {
-        // Jump straight to fallback model if primary model returns 404
+      if (isModelNotFound || isTimedOut) {
+        // Saltar inmediatamente al modelo de respaldo si el primario tarda demasiado o devuelve 404
         i = attemptPlan.length - 2;
         continue;
       }
@@ -239,10 +278,10 @@ async function startServer() {
 
       if (Array.isArray(uploadedLawTexts) && uploadedLawTexts.length > 0) {
         const docsText = uploadedLawTexts
-          .slice(0, 4)
+          .slice(0, 2)
           .map(
             (d: { fileName?: string; content?: string }) =>
-              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 25000)}`
+              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 12000)}`
           )
           .join('\n\n');
         if (docsText.trim()) {
@@ -252,6 +291,10 @@ async function startServer() {
         }
       }
 
+      const safeIntro = String(intro ?? '').slice(0, 15000);
+      const safeBody = String(body ?? '').slice(0, 45000);
+      const safeConclusion = String(conclusion ?? '').slice(0, 15000);
+
       const prompt = `Actúa como miembro experto de un tribunal de oposiciones docentes de Geografía e Historia (Secundaria) en la Comunidad Foral de Navarra.
 Evalúa rigurosamente el siguiente borrador de tema para "${specialty ?? 'Geografía e Historia (Secundaria)'}" (Bloque: ${block ?? 'Geografía e Historia'}), contrastando explícitamente sus citas legales, su encuadre curricular y su terminología técnica/normativa frente a la legislación estatal y foral vigente cargada.
 
@@ -260,13 +303,13 @@ TEMA ${topicNumber ?? ''}: ${topicTitle}
 ${buildCanonicalNormativaReference(customNormativaLines)}
 
 [CAJA 1 - INTRODUCCIÓN]
-${intro ?? '(vacía)'}
+${safeIntro || '(vacía)'}
 
 [CAJA 2 - DESARROLLO]
-${body ?? '(vacía)'}
+${safeBody || '(vacía)'}
 
 [CAJA 3 - CONCLUSIÓN Y TRASPOSICIÓN DIDÁCTICA EN NAVARRA]
-${conclusion ?? '(vacía)'}
+${safeConclusion || '(vacía)'}
 
 INSTRUCCIONES DE EVALUACIÓN:
 - Verifica que todas las citas normativas (LOMLOE, LO 3/2022, RD 659/2023, DF 67/2022, OF 64/2022, DF 72/2021 y normas activas/subidas) sean exactas y estén actualizadas (alerta si falta encuadre o hay terminología obsoleta).
@@ -1638,10 +1681,10 @@ ${c3}`;
 
       if (Array.isArray(uploadedLawTexts) && uploadedLawTexts.length > 0) {
         const docsText = uploadedLawTexts
-          .slice(0, 4)
+          .slice(0, 2)
           .map(
             (d: { fileName?: string; content?: string }) =>
-              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 25000)}`
+              `[NORMA SUBIDA: ${String(d.fileName ?? 'Ley')}]\n${String(d.content ?? '').slice(0, 12000)}`
           )
           .join('\n\n');
         if (docsText.trim()) {
@@ -1650,6 +1693,10 @@ ${c3}`;
           });
         }
       }
+
+      const safeIntro = String(intro ?? '').slice(0, 15000);
+      const safeBody = String(body ?? '').slice(0, 45000);
+      const safeConclusion = String(conclusion ?? '').slice(0, 15000);
 
       const prompt = `Actúa como inspector de educación y presidente de tribunal de oposiciones de Geografía e Historia (Educación Secundaria) en la Comunidad Foral de Navarra.
 Audita rigurosamente la siguiente versión del tema tomando explícitamente como referencia la normativa educativa y técnica cargada o vigente (LOMLOE, LO 3/2022, RD 659/2023 y decretos/órdenes forales de Navarra) para validar que las citas legales, el encuadre curricular y la terminología del texto del opositor sean correctos y estén actualizados.
@@ -1662,13 +1709,13 @@ ${buildCanonicalNormativaReference(normativaListText)}
 
 TEXTO DEL BORRADOR A AUDITAR:
 [CAJA 1 - INTRODUCCIÓN]
-${intro ?? '(vacía)'}
+${safeIntro || '(vacía)'}
 
 [CAJA 2 - DESARROLLO]
-${body ?? '(vacía)'}
+${safeBody || '(vacía)'}
 
 [CAJA 3 - CONCLUSIÓN Y TRASPOSICIÓN DIDÁCTICA]
-${conclusion ?? '(vacía)'}
+${safeConclusion || '(vacía)'}
 
 INSTRUCCIONES DE AUDITORÍA:
 1. "normativaBienAplicada": Enumera entre 2 y 4 puntos concretos sobre qué leyes estatales o decretos/órdenes forales de Navarra (LOMLOE, LO 3/2022, RD 659/2023, DF 67/2022, OF 64/2022, DF 72/2021 y leyes cargadas) y qué terminología curricular actualizada ya aparecen correctamente aplicados en este borrador.
