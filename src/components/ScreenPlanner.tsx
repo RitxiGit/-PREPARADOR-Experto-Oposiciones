@@ -7,6 +7,9 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Clock,
   Compass,
   ExternalLink,
@@ -16,7 +19,6 @@ import {
   LayoutGrid,
   Link2,
   List,
-  Plus,
   Search,
   ShieldCheck,
   Sparkles,
@@ -52,13 +54,6 @@ interface ScreenPlannerProps {
   onOpenTopicWorkspace: (topicId: string) => void;
   onBackToDiagnostic: () => void;
   onGoToDashboard: () => void;
-  onAddCustomTopic: (
-    number: string,
-    title: string,
-    block: string,
-    tanda: 1 | 2 | 3 | 4,
-    isNavarra: boolean
-  ) => void;
   onApplySynergySelection?: () => void;
 }
 
@@ -147,23 +142,21 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
   onOpenTopicWorkspace,
   onBackToDiagnostic,
   onGoToDashboard,
-  onAddCustomTopic,
   onApplySynergySelection,
 }) => {
   type PlannerTab =
-    | 'selection'
     | 'all'
-    | 'geografia'
-    | 'historia'
+    | 'selection'
+    | 'geo_historia'
     | 'arte'
-    | 'mundo'
-    | 'synergy'
     | 'navarra';
 
   const [filterMode, setFilterMode] = useState<PlannerTab>('all');
   const [tandaFilter, setTandaFilter] = useState<'all' | 1 | 2 | 3 | 4>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | TopicStatus>('all');
   const [viewMode, setViewMode] = useState<'list' | 'cards'>('cards');
+  const [defaultCardsExpanded, setDefaultCardsExpanded] = useState(false);
+  const [cardExpandOverrides, setCardExpandOverrides] = useState<Record<string, boolean>>({});
   const [selectedClusterFilter, setSelectedClusterFilter] = useState<string | null>(null);
   const [showSynergyGuide, setShowSynergyGuide] = useState(false);
   const [synergyNotice, setSynergyNotice] = useState<string | null>(null);
@@ -171,13 +164,6 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
   const [isMatrixOpen, setIsMatrixOpen] = useState(false);
   const [matrixScope, setMatrixScope] = useState<'all' | 'selected'>('selected');
   const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
-
-  const [showNewTopicForm, setShowNewTopicForm] = useState(false);
-  const [newNum, setNewNum] = useState('');
-  const [newTitle, setNewTitle] = useState('');
-  const [newBlock, setNewBlock] = useState('Geografía Física y Medio Ambiente');
-  const [newTanda, setNewTanda] = useState<1 | 2 | 3 | 4>(2);
-  const [newIsNavarra, setNewIsNavarra] = useState(false);
 
   useEffect(() => {
     if (!synergyNotice) return;
@@ -225,22 +211,16 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
     let geo = 0;
     let hist = 0;
     let arte = 0;
-    let mundo = 0;
-    let synergy = 0;
     let navarra = 0;
     for (const t of topics) {
       const b = classifyTopicMacroBlock4(t);
       if (b === 'Geografía') geo += 1;
       else if (b === 'Historia del Arte') arte += 1;
-      else if (b === 'Mundo Actual') mundo += 1;
       else hist += 1;
-
-      const syn = synergyMap.get(t.id);
-      if (syn?.isSynergy2x1 || t.synergyLabel === 'Sinergia 2x1') synergy += 1;
       if (t.isNavarraSpecific) navarra += 1;
     }
-    return { geo, hist, arte, mundo, synergy, navarra };
-  }, [topics, synergyMap]);
+    return { geo, hist, geoHist: geo + hist, arte, navarra };
+  }, [topics]);
 
   const currentSelectionDiagnostics = useMemo(() => {
     const counts: Record<MacroBlock4, number> = {
@@ -282,13 +262,8 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
       const syn = synergyMap.get(t.id);
       if (selectedClusterFilter && syn?.clusterId !== selectedClusterFilter) return false;
       if (filterMode === 'selection' && !t.selected) return false;
-      if (filterMode === 'geografia' && block4 !== 'Geografía') return false;
-      if (filterMode === 'historia' && block4 !== 'Historia') return false;
+      if (filterMode === 'geo_historia' && block4 === 'Historia del Arte') return false;
       if (filterMode === 'arte' && block4 !== 'Historia del Arte') return false;
-      if (filterMode === 'mundo' && block4 !== 'Mundo Actual') return false;
-      if (filterMode === 'synergy' && !(syn?.isSynergy2x1 || t.synergyLabel === 'Sinergia 2x1')) {
-        return false;
-      }
       if (filterMode === 'navarra' && !t.isNavarraSpecific) return false;
       if (tandaFilter !== 'all' && t.tanda !== tandaFilter) return false;
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
@@ -318,11 +293,8 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
     const matched = base.filter((t) => {
       const block4 = classifyTopicMacroBlock4(t);
       if (filterMode === 'selection' && !t.selected) return false;
-      if (filterMode === 'geografia' && block4 !== 'Geografía') return false;
-      if (filterMode === 'historia' && block4 !== 'Historia') return false;
+      if (filterMode === 'geo_historia' && block4 === 'Historia del Arte') return false;
       if (filterMode === 'arte' && block4 !== 'Historia del Arte') return false;
-      if (filterMode === 'mundo' && block4 !== 'Mundo Actual') return false;
-      if (filterMode === 'synergy' && t.synergyLabel !== 'Sinergia 2x1') return false;
       if (filterMode === 'navarra' && !t.isNavarraSpecific) return false;
       if (tandaFilter !== 'all' && t.tanda !== tandaFilter) return false;
       if (statusFilter !== 'all' && t.status !== statusFilter) return false;
@@ -429,198 +401,174 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
         ? 'bg-amberLight text-amberAlert border-amberAlert/35'
         : 'bg-red-100 text-red-700 border-red-300';
 
-  const handleCreateTopic = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newNum.trim() || !newTitle.trim()) return;
-    onAddCustomTopic(newNum.trim(), newTitle.trim(), newBlock.trim(), newTanda, newIsNavarra);
-    setNewNum('');
-    setNewTitle('');
-    setShowNewTopicForm(false);
-  };
 
   return (
-    <section className="space-y-4">
-      <div className="border-b border-slate-200 pb-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-        <div>
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-mono font-bold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded">
-              FASE 2
-            </span>
-            <h1 className="text-lg font-bold text-ink">
-              Planificador Estratégico y Sinergias "2x1"
-            </h1>
-          </div>
-          <p className="text-xs text-inkMuted mt-0.5">
-            Gestiona los {topics.length} temas cargados del temario de Geografía e Historia: haz clic en cada tarjeta para desplegar su contenido completo y vincúlalo con la normativa de Navarra.
-          </p>
-        </div>
-        <div className="shrink-0">
-          <span
-            className={`text-xs font-mono tabular-nums font-bold px-2.5 py-1 rounded-full border whitespace-nowrap ${
-              selectedTopics.length >= targetTopics
-                ? 'bg-salviaLight text-salvia border-salvia/30'
-                : 'bg-amberLight text-amberAlert border-amberAlert/30'
-            }`}
-          >
-            {selectedTopics.length} / {targetTopics} temas asignados
-          </span>
-        </div>
-      </div>
-
-      {/* Resumen Adaptativo de Ritmo según Horas Semanales y Días Disponibles */}
-      <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 text-xs font-medium text-ink flex-wrap">
-            <CalendarClock className="w-4 h-4 text-slateBlue shrink-0" />
-            <span>
-              Con{' '}
-              <strong className="font-mono text-slateBlue">
-                {pacePlan.weeklyStudyHours} h/semana
-              </strong>{' '}
-              y{' '}
-              <strong className="font-mono text-ink">
-                {pacePlan.daysUntilExam} días disponibles
-              </strong>{' '}
-              ({pacePlan.totalWeeks} sem.): ritmo sugerido de{' '}
-              <strong className="font-mono text-salvia">
-                {pacePlan.topicsPerWeek.toString().replace('.', ',')} temas nuevos/semana
-              </strong>{' '}
-              + repasos espaciados
-            </span>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap shrink-0 text-[11px]">
-            <span className="font-mono text-inkMuted inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5 text-slateBlue" />
-              {pacePlan.totalAvailableHours} h totales · {pacePlan.hoursPerTargetTopic} h/tema
-            </span>
-            <span
-              className={`px-2 py-0.5 rounded-full border font-bold text-[10px] uppercase tracking-wider ${viabilityBadgeCls}`}
-            >
-              {pacePlan.viability}
-            </span>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2 text-[11px]">
-          {pacePlan.tandas.map((ts, idx) => (
-            <div
-              key={ts.tandaNum}
-              className="rounded-lg bg-paper border border-slate-200 px-2.5 py-1.5 flex items-center justify-between gap-2"
-            >
-              <div className="min-w-0">
-                <span className="font-bold text-ink block">
-                  Tanda {ts.tandaNum} ({tandaStats[idx].count} t.)
+    <section className="space-y-3">
+      {/* Cabecera Superior en 2 Columnas: Col 1 (Fase 2 + Semanas + Tandas) | Col 2 (Mi Selección Estratégica) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5 items-stretch">
+        {/* Columna 1: FASE 2, Planificador Estratégico, Semanas y Cajas de Tandas */}
+        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2 flex flex-col justify-between">
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                <span className="text-[10px] font-mono font-bold text-slateBlue bg-slateBlueLight px-1.5 py-0.5 rounded">
+                  FASE 2
                 </span>
-                <span className="text-[10px] font-mono text-inkMuted">
-                  Sem. {ts.startWeek}–{ts.endWeek} ({ts.weeksDuration} sem.)
-                </span>
+                <h1 className="text-sm font-bold text-ink truncate">
+                  Planificador Estratégico · Sinergia 2x1
+                </h1>
               </div>
-              <span className="font-mono font-bold text-slateBlue text-[10px] bg-slateBlueLight px-1.5 py-0.5 rounded whitespace-nowrap">
-                {ts.topicsPerWeek.toString().replace('.', ',')} t/sem
+              <span
+                className={`text-[11px] font-mono tabular-nums font-bold px-2 py-0.5 rounded-full border whitespace-nowrap ${
+                  selectedTopics.length >= targetTopics
+                    ? 'bg-salviaLight text-salvia border-salvia/30'
+                    : 'bg-amberLight text-amberAlert border-amberAlert/30'
+                }`}
+              >
+                {selectedTopics.length}/{targetTopics} asignados
               </span>
             </div>
-          ))}
-        </div>
-      </div>
 
-      {/* Bloque informativo de Mi Selección: Conexión entre temas y porqué estratégico */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Compass className="w-4 h-4 text-salvia shrink-0" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Mi Selección Estratégica · Conexión entre Temas y Probabilidad
-            </h2>
-            <span className="text-[11px] font-mono text-salvia font-semibold tabular-nums">
-              {currentSelectionDiagnostics.connectedSelectedCount}/{selectedTopics.length} en cadena 2x1 ·{' '}
-              {activeClusterCount} bloques afines
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowSynergyGuide((v) => !v)}
-            className="text-[11px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1 self-start sm:self-center shrink-0 cursor-pointer"
-          >
-            <span>{showSynergyGuide ? 'Ocultar mapa de sinergias' : 'Ver mapa de sinergias (7 familias)'}</span>
-            <ChevronDown
-              className={`w-3.5 h-3.5 transition-transform duration-200 ${
-                showSynergyGuide ? 'rotate-180' : ''
-              }`}
-            />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-          <div className="rounded-lg bg-paper border border-slate-200/90 p-3 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-slateBlue text-[11px]">
-              <GitBranch className="w-3.5 h-3.5 shrink-0" />
-              <span>Conexión entre los temas seleccionados</span>
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px] text-inkMuted">
+              <div className="inline-flex items-center gap-1.5 flex-wrap">
+                <CalendarClock className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                <span>
+                  <strong className="font-mono text-slateBlue">{pacePlan.weeklyStudyHours} h/sem</strong> ·{' '}
+                  <strong className="font-mono text-ink">{pacePlan.daysUntilExam} d</strong> ({pacePlan.totalWeeks} sem.) ·{' '}
+                  <strong className="font-mono text-salvia">
+                    {pacePlan.topicsPerWeek.toString().replace('.', ',')} t/sem
+                  </strong>
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1.5">
+                <span className="font-mono text-[10px] text-inkMuted inline-flex items-center gap-1">
+                  <Clock className="w-3 h-3 text-slateBlue" />
+                  {pacePlan.hoursPerTargetTopic} h/tema
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 rounded-full border font-bold text-[9px] uppercase tracking-wider ${viabilityBadgeCls}`}
+                >
+                  {pacePlan.viability}
+                </span>
+              </div>
             </div>
-            <p className="text-[11.5px] text-inkMuted leading-relaxed">
-              Tus <strong className="text-ink font-mono tabular-nums">{selectedTopics.length}</strong> temas
-              se agrupan por bloques afines (Geografía Física y Humana, Historia, Arte y Mundo Actual) para
-              compartir marcos teóricos, referencias forales de Navarra y reutilizar recursos documentales
-              y metodológicos tanto en el desarrollo escrito como en el{' '}
-              <strong className="text-ink">supuesto práctico</strong>.
-            </p>
           </div>
 
-          <div className="rounded-lg bg-paper border border-slate-200/90 p-3 space-y-1">
-            <div className="flex items-center gap-1.5 font-bold text-salvia text-[11px]">
-              <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Porqué estratégico de esta selección</span>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 xl:grid-cols-4 gap-1.5 text-[11px]">
+            {pacePlan.tandas.map((ts, idx) => (
+              <div
+                key={ts.tandaNum}
+                className="rounded-md bg-paper border border-slate-200 px-2 py-1 flex items-center justify-between gap-1"
+              >
+                <div className="min-w-0 leading-tight">
+                  <span className="font-bold text-ink block truncate">
+                    T{ts.tandaNum} ({tandaStats[idx].count})
+                  </span>
+                  <span className="text-[9.5px] font-mono text-inkMuted block truncate">
+                    Sem {ts.startWeek}–{ts.endWeek}
+                  </span>
+                </div>
+                <span className="font-mono font-bold text-slateBlue text-[9.5px] bg-slateBlueLight px-1 py-0.5 rounded whitespace-nowrap shrink-0">
+                  {ts.topicsPerWeek.toString().replace('.', ',')} t/s
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Columna 2: Mi Selección Estratégica · Conexión entre Temas y Probabilidad */}
+        <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+              <Compass className="w-3.5 h-3.5 text-salvia shrink-0" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
+                Mi Selección Estratégica
+              </h2>
+              <span className="text-[10.5px] font-mono text-salvia font-semibold tabular-nums">
+                {currentSelectionDiagnostics.connectedSelectedCount}/{selectedTopics.length} en 2x1 ·{' '}
+                {activeClusterCount} bloques
+              </span>
             </div>
-            <p className="text-[11.5px] text-inkMuted leading-relaxed">
-              Concentrar el esfuerzo en <strong className="text-ink font-mono tabular-nums">{targetTopics}</strong>{' '}
-              temas equilibrados maximiza la{' '}
-              <strong className="text-salvia font-mono tabular-nums">
-                probabilidad de sorteo ({selectedLotteryProb}% actual · {targetLotteryProb}% meta con{' '}
-                {ballsDrawnForProb} bolas)
-              </strong>{' '}
-              ajustándose a tu tiempo real disponible ({pacePlan.weeklyStudyHours} h/semana en{' '}
-              {pacePlan.daysUntilExam} días, ~{pacePlan.hoursPerTargetTopic} h/tema).
-            </p>
+            <button
+              type="button"
+              onClick={() => setShowSynergyGuide((v) => !v)}
+              className="text-[11px] font-semibold text-slateBlue hover:underline inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <span>{showSynergyGuide ? 'Ocultar mapa' : 'Mapa 7 familias'}</span>
+              <ChevronDown
+                className={`w-3.5 h-3.5 transition-transform duration-200 ${
+                  showSynergyGuide ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+            <div className="rounded-md bg-paper border border-slate-200/90 p-2 space-y-0.5">
+              <div className="flex items-center gap-1 font-bold text-slateBlue text-[10.5px]">
+                <GitBranch className="w-3 h-3 shrink-0" />
+                <span>Conexión entre temas</span>
+              </div>
+              <p className="text-[11px] text-inkMuted leading-snug">
+                Tus <strong className="text-ink font-mono">{selectedTopics.length}</strong> temas comparten marcos teóricos, referencias forales y recursos reutilizables en tema y{' '}
+                <strong className="text-ink">supuesto práctico</strong>.
+              </p>
+            </div>
+
+            <div className="rounded-md bg-paper border border-slate-200/90 p-2 space-y-0.5">
+              <div className="flex items-center gap-1 font-bold text-salvia text-[10.5px]">
+                <ShieldCheck className="w-3 h-3 shrink-0" />
+                <span>Porqué estratégico</span>
+              </div>
+              <p className="text-[11px] text-inkMuted leading-snug">
+                <strong className="text-ink font-mono">{targetTopics}</strong> temas equilibrados:{' '}
+                <strong className="text-salvia font-mono">
+                  {selectedLotteryProb}% actual · {targetLotteryProb}% meta ({ballsDrawnForProb} bolas)
+                </strong>{' '}
+                ajustado a ~{pacePlan.hoursPerTargetTopic} h/tema.
+              </p>
+            </div>
           </div>
         </div>
 
         {showSynergyGuide && (
-          <div className="space-y-3 pt-1">
+          <div className="lg:col-span-2 bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5">
             {/* 3 criterios estratégicos */}
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-[11px]">
-              <div className="rounded-lg bg-paper border border-slate-200 p-2.5 space-y-1">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-2 text-[11px]">
+              <div className="rounded-lg bg-paper border border-slate-200 p-2 space-y-0.5">
                 <div className="flex items-center gap-1.5 font-bold text-slateBlue">
                   <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                   <span>1. Escudo en los 4 bloques</span>
                 </div>
                 <p className="text-inkMuted leading-snug">
-                  Reparte tu meta de <strong>{targetTopics} temas</strong> proporcionalmente entre Geografía, Historia, H.ª del Arte y Mundo Actual para que ninguna extracción de 5 bolas te deje sin opción en un área.
+                  Reparte tu meta de <strong>{targetTopics} temas</strong> proporcionalmente entre Geografía, Historia, H.ª del Arte y Mundo Actual para que ninguna extracción de 5 bolas te deje sin opción.
                 </p>
               </div>
-              <div className="rounded-lg bg-paper border border-slate-200 p-2.5 space-y-1">
+              <div className="rounded-lg bg-paper border border-slate-200 p-2 space-y-0.5">
                 <div className="flex items-center gap-1.5 font-bold text-salvia">
                   <Link2 className="w-3.5 h-3.5 shrink-0" />
                   <span>2. Cadenas &ldquo;Sinergia 2x1&rdquo;</span>
                 </div>
                 <p className="text-inkMuted leading-snug">
-                  Agrupa temas encadenados (ej. Relieve T04 → Clima T05 → Ríos T06) donde estudiar el primero cubre gran parte de la Introducción, datos territoriales y Situación de Aprendizaje de los vecinos.
+                  Agrupa temas encadenados (ej. Relieve T04 → Clima T05 → Ríos T06) para reutilizar Introducción, datos territoriales y Situación de Aprendizaje.
                 </p>
               </div>
-              <div className="rounded-lg bg-paper border border-slate-200 p-2.5 space-y-1">
+              <div className="rounded-lg bg-paper border border-slate-200 p-2 space-y-0.5">
                 <div className="flex items-center gap-1.5 font-bold text-amber-800">
                   <Sparkles className="w-3.5 h-3.5 shrink-0" />
                   <span>3. Clave Navarra + Trabajo previo</span>
                 </div>
                 <p className="text-inkMuted leading-snug">
-                  Prioriza temas con alto valor diferencial ante tribunal navarro (T04, T05, T14, T25, T35, T36, T68, T72) y conserva los que ya tienes listos o en borrador.
+                  Prioriza temas con alto valor diferencial ante tribunal navarro (T04, T05, T14, T25, T35, T36, T68, T72) y conserva tus borradores previos.
                 </p>
               </div>
             </div>
 
             {/* Diagnóstico de selección actual + botón Aplicar selección recomendada */}
-            <div className="rounded-lg border border-slateBlue/25 bg-slateBlueLight/25 p-3 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+            <div className="rounded-lg border border-slateBlue/25 bg-slateBlueLight/25 p-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2">
               <div className="space-y-1">
                 <div className="text-[11px] font-bold text-ink flex items-center gap-1.5 flex-wrap">
-                  <span>Reparto actual de tus {selectedTopics.length} temas seleccionados:</span>
+                  <span>Reparto de tus {selectedTopics.length} temas:</span>
                   {(['Geografía', 'Historia', 'Historia del Arte', 'Mundo Actual'] as MacroBlock4[]).map(
                     (blockName) => {
                       const count = currentSelectionDiagnostics.blockCounts[blockName];
@@ -628,7 +576,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                       return (
                         <span
                           key={blockName}
-                          className={`px-2 py-0.5 rounded font-mono text-[10px] border ${
+                          className={`px-1.5 py-0.5 rounded font-mono text-[10px] border ${
                             count === 0
                               ? 'bg-amberLight text-amberAlert border-amberAlert/40 font-bold'
                               : 'bg-white text-ink border-slate-200'
@@ -642,12 +590,12 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                 </div>
                 {currentSelectionDiagnostics.emptyBlocks.length > 0 ? (
                   <p className="text-[11px] text-amber-800 font-medium">
-                    Aviso estratégico: actualmente tienes 0 temas seleccionados en{' '}
-                    <strong>{currentSelectionDiagnostics.emptyBlocks.join(', ')}</strong>. Puedes equilibrar tu meta aplicando la selección por sinergias.
+                    Aviso estratégico: tienes 0 temas seleccionados en{' '}
+                    <strong>{currentSelectionDiagnostics.emptyBlocks.join(', ')}</strong>.
                   </p>
                 ) : (
                   <p className="text-[11px] text-inkMuted">
-                    Tienes cobertura en los 4 bloques del temario. Puedes ajustar individualmente abajo o recalcular la selección óptima para {targetTopics} temas.
+                    Cobertura equilibrada en los 4 bloques. Puedes ajustar abajo o recalcular para {targetTopics} temas.
                   </p>
                 )}
               </div>
@@ -661,10 +609,10 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                       `Selección equilibrada aplicada (${targetTopics} temas repartidos en los 4 bloques y 7 clústeres de sinergia 2x1).`
                     );
                   }}
-                  className="px-3 py-1.5 rounded-lg bg-salvia hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-colors cursor-pointer"
+                  className="h-7 px-2.5 rounded-md bg-salvia hover:bg-emerald-800 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-xs transition-colors cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Aplicar selección por sinergias ({targetTopics} temas)</span>
+                  <span>Aplicar selección ({targetTopics} temas)</span>
                 </button>
               )}
             </div>
@@ -679,7 +627,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted">
-                  7 Familias de Conexión entre Temas (haz clic en una familia para filtrar sus tarjetas)
+                  7 Familias de Conexión entre Temas (clic para filtrar)
                 </span>
                 {selectedClusterFilter && (
                   <button
@@ -708,7 +656,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                           curr === cluster.id ? null : cluster.id
                         )
                       }
-                      className={`text-left rounded-lg p-2.5 border transition-all cursor-pointer space-y-1 ${
+                      className={`text-left rounded-lg p-2 border transition-all cursor-pointer space-y-0.5 ${
                         isActiveCluster
                           ? 'border-slateBlue bg-slateBlueLight/35 ring-1 ring-slateBlue/30'
                           : 'border-slate-200 bg-paper hover:border-slate-300'
@@ -742,63 +690,81 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
         )}
       </div>
 
-      {/* Sección Principal de Temas: Filtros Rápidos + Tarjetas Compactas / Lista */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+      {/* Sección Principal de Temas: Filtros Compactos + Tarjetas / Lista */}
+      <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs space-y-2.5">
         {/* Cabecera + Selector de Vista */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
-          <div>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Temario Oficial Geografía e Historia ({filteredCards.length} de {topics.length} temas)
+              Temario Oficial ({filteredCards.length}/{topics.length} temas)
             </h2>
-            <p className="text-[11px] text-inkMuted mt-0.5">
-              Los temas seleccionados aparecen primero ordenados numéricamente. Marca el tic (✓) cuando completes cada tema.
-            </p>
+            <span className="text-[11px] text-inkMuted hidden md:inline">
+              · Seleccionados primero. Pulsa ✓ al completar cada tema.
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5 flex-wrap self-start lg:self-center">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-paper p-0.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {viewMode === 'cards' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const allOpen =
+                    filteredCards.length > 0 &&
+                    filteredCards.every((t) => cardExpandOverrides[t.id] ?? defaultCardsExpanded);
+                  setDefaultCardsExpanded(!allOpen);
+                  setCardExpandOverrides({});
+                }}
+                className="h-7 px-2 rounded-md border border-slate-200 bg-paper hover:bg-slate-100 text-[11px] font-semibold text-ink inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                title="Contraer o desplegar el detalle de las tarjetas"
+              >
+                {filteredCards.length > 0 &&
+                filteredCards.every((t) => cardExpandOverrides[t.id] ?? defaultCardsExpanded) ? (
+                  <>
+                    <ChevronsDownUp className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                    <span>Contraer</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                    <span>Desplegar</span>
+                  </>
+                )}
+              </button>
+            )}
+
+            <div className="inline-flex rounded-md border border-slate-200 bg-paper p-0.5">
               <button
                 type="button"
                 onClick={() => setViewMode('cards')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`h-6 px-2 rounded text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'cards'
                     ? 'bg-slateBlue text-white shadow-xs'
                     : 'text-inkMuted hover:text-ink'
                 }`}
               >
-                <LayoutGrid className="w-3.5 h-3.5" />
+                <LayoutGrid className="w-3 h-3" />
                 <span>Tarjetas</span>
               </button>
               <button
                 type="button"
                 onClick={() => setViewMode('list')}
-                className={`px-2.5 py-1 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                className={`h-6 px-2 rounded text-[11px] font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                   viewMode === 'list'
                     ? 'bg-slateBlue text-white shadow-xs'
                     : 'text-inkMuted hover:text-ink'
                 }`}
               >
-                <List className="w-3.5 h-3.5" />
+                <List className="w-3 h-3" />
                 <span>Lista</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setShowNewTopicForm((v) => !v)}
-              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-paper border border-slate-300 text-ink hover:bg-slate-100 flex items-center gap-1 whitespace-nowrap cursor-pointer transition-colors"
-            >
-              <Plus className="w-3 h-3" />
-              <span>Añadir tema</span>
-            </button>
           </div>
         </div>
 
-        {/* Barra de Filtros Interactivos Rápidos: Bloque temático, Tanda y Estado */}
-        <div className="rounded-lg border border-slate-200 bg-paper p-3 space-y-2.5">
-          {/* Fila 1: Bloque temático y Mi Selección */}
-          <div className="flex flex-wrap items-center gap-1.5 text-xs">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted mr-1 inline-flex items-center gap-1 shrink-0">
+        {/* Barra Única Compacta de Filtros en una sola línea */}
+        <div className="rounded-lg border border-slate-200 bg-paper px-2 py-1.5">
+          <div className="flex items-center gap-1 flex-nowrap overflow-x-auto custom-scroll text-[10.5px]">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted inline-flex items-center gap-1 shrink-0">
               <Filter className="w-3 h-3 text-slateBlue" />
               <span>Bloque:</span>
             </span>
@@ -806,7 +772,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
             <button
               type="button"
               onClick={() => setFilterMode('all')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`h-6 px-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 filterMode === 'all'
                   ? 'bg-slateBlue text-white shadow-xs'
                   : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
@@ -818,156 +784,154 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
             <button
               type="button"
               onClick={() => setFilterMode((curr) => (curr === 'selection' ? 'all' : 'selection'))}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap flex items-center gap-1 cursor-pointer ${
+              className={`h-6 px-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1 cursor-pointer ${
                 filterMode === 'selection'
                   ? 'bg-salvia text-white shadow-xs'
                   : 'bg-white text-salvia hover:bg-salviaLight/40 border border-salvia/30'
               }`}
             >
-              <Star className="w-3 h-3 fill-current" />
-              <span>Mi Selección ({selectedTopics.length}/{targetTopics})</span>
+              <Star className="w-2.5 h-2.5 fill-current shrink-0" />
+              <span>Mi Sel. ({selectedTopics.length}/{targetTopics})</span>
             </button>
 
-            {(
-              [
-                { id: 'geografia', label: `Geografía (${blockCounts.geo})`, activeCls: 'bg-emerald-700 text-white' },
-                { id: 'historia', label: `Historia (${blockCounts.hist})`, activeCls: 'bg-slateBlue text-white' },
-                { id: 'arte', label: `H.ª del Arte (${blockCounts.arte})`, activeCls: 'bg-amber-700 text-white' },
-                { id: 'mundo', label: `Mundo Actual (${blockCounts.mundo})`, activeCls: 'bg-rose-700 text-white' },
-                { id: 'synergy', label: `Sinergias 2x1 (${blockCounts.synergy})`, activeCls: 'bg-emerald-600 text-white' },
-                { id: 'navarra', label: `Clave Navarra (${blockCounts.navarra})`, activeCls: 'bg-blue-800 text-white' },
-              ] as const
-            ).map((btn) => (
-              <button
-                key={btn.id}
-                type="button"
-                onClick={() => setFilterMode((curr) => (curr === btn.id ? 'all' : btn.id))}
-                className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                  filterMode === btn.id
-                    ? `${btn.activeCls} shadow-xs`
-                    : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
-                }`}
-              >
-                {btn.label}
-              </button>
-            ))}
-          </div>
+            <button
+              type="button"
+              onClick={() =>
+                setFilterMode((curr) => (curr === 'geo_historia' ? 'all' : 'geo_historia'))
+              }
+              className={`h-6 px-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                filterMode === 'geo_historia'
+                  ? 'bg-slateBlue text-white shadow-xs'
+                  : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
+              }`}
+            >
+              Geo/Hist ({blockCounts.geoHist})
+            </button>
 
-          {/* Fila 2: Tanda + Estado + Buscador + Selección rápida en 1 clic */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-200/70">
-            <div className="flex flex-wrap items-center gap-3">
-              {/* Filtro por Tanda */}
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted mr-0.5">
-                  Tanda:
-                </span>
+            <button
+              type="button"
+              onClick={() => setFilterMode((curr) => (curr === 'arte' ? 'all' : 'arte'))}
+              className={`h-6 px-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                filterMode === 'arte'
+                  ? 'bg-amber-700 text-white shadow-xs'
+                  : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
+              }`}
+            >
+              Arte ({blockCounts.arte})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setFilterMode((curr) => (curr === 'navarra' ? 'all' : 'navarra'))}
+              className={`h-6 px-1.5 rounded-md font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                filterMode === 'navarra'
+                  ? 'bg-blue-800 text-white shadow-xs'
+                  : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
+              }`}
+            >
+              Navarra ({blockCounts.navarra})
+            </button>
+
+            <span className="h-4 w-px bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
+
+            {/* Desplegable de Tanda */}
+            <select
+              value={tandaFilter}
+              onChange={(e) => {
+                const v = e.target.value;
+                setTandaFilter(v === 'all' ? 'all' : (Number(v) as 1 | 2 | 3 | 4));
+              }}
+              aria-label="Filtrar por tanda"
+              className="compact-select h-6 px-1.5 rounded-md text-[10.5px] font-semibold bg-white text-ink border border-slate-200 hover:border-slate-300 focus:outline-none focus:border-slateBlue shrink-0 cursor-pointer"
+            >
+              <option value="all">Tanda: Todas</option>
+              <option value={1}>Tanda 1</option>
+              <option value={2}>Tanda 2</option>
+              <option value={3}>Tanda 3</option>
+              <option value={4}>Tanda 4</option>
+            </select>
+
+            <span className="h-4 w-px bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
+
+            {/* Filtro por Estado */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted shrink-0">
+                Estado:
+              </span>
+              {(
+                [
+                  { id: 'all', label: 'Todos' },
+                  { id: 'pending', label: 'Pendiente' },
+                  { id: 'drafting', label: 'En curso' },
+                  { id: 'ready', label: 'Completado' },
+                ] as const
+              ).map((st) => (
                 <button
+                  key={st.id}
                   type="button"
-                  onClick={() => setTandaFilter('all')}
-                  className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                    tandaFilter === 'all'
-                      ? 'bg-slateBlue text-white'
+                  onClick={() =>
+                    setStatusFilter((curr) => (curr === st.id ? 'all' : st.id))
+                  }
+                  className={`h-6 px-1.5 rounded-md font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                    statusFilter === st.id
+                      ? 'bg-salvia text-white'
                       : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
                   }`}
                 >
-                  Todas
+                  {st.label}
                 </button>
-                {([1, 2, 3, 4] as const).map((tandaNum) => (
-                  <button
-                    key={tandaNum}
-                    type="button"
-                    onClick={() =>
-                      setTandaFilter((curr) => (curr === tandaNum ? 'all' : tandaNum))
-                    }
-                    className={`px-2 py-1 rounded text-[11px] font-mono font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                      tandaFilter === tandaNum
-                        ? 'bg-slateBlue text-white'
-                        : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
-                    }`}
-                  >
-                    Tanda {tandaNum}
-                  </button>
-                ))}
-              </div>
-
-              {/* Filtro por Estado */}
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted mr-0.5">
-                  Estado:
-                </span>
-                {(
-                  [
-                    { id: 'all', label: 'Todos' },
-                    { id: 'pending', label: 'Pendiente' },
-                    { id: 'drafting', label: 'En curso' },
-                    { id: 'ready', label: 'Completado' },
-                  ] as const
-                ).map((st) => (
-                  <button
-                    key={st.id}
-                    type="button"
-                    onClick={() =>
-                      setStatusFilter((curr) => (curr === st.id ? 'all' : st.id))
-                    }
-                    className={`px-2 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-                      statusFilter === st.id
-                        ? 'bg-salvia text-white'
-                        : 'bg-white text-inkMuted hover:text-ink border border-slate-200'
-                    }`}
-                  >
-                    {st.label}
-                  </button>
-                ))}
-              </div>
+              ))}
             </div>
 
-            {/* Buscador + Acción de selección en 1 clic */}
-            <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:flex-initial">
-                <Search className="w-3.5 h-3.5 text-inkMuted absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <span className="h-4 w-px bg-slate-200 mx-0.5 shrink-0" aria-hidden="true" />
+
+            {/* Grupo compacto indivisible: Buscador + Sel + Quitar + Limpiar */}
+            <div className="flex items-center gap-1 shrink-0 ml-auto">
+              <div className="relative shrink-0">
+                <Search className="w-3 h-3 text-inkMuted absolute left-2 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Buscar por n.º, título o bloque..."
+                  placeholder="Buscar título..."
                   aria-label="Buscar temas en el Planificador"
-                  className="w-full sm:w-52 text-xs bg-white border border-slate-200 rounded-md pl-7 pr-7 py-1.5 text-ink placeholder:text-inkLight focus:outline-none focus:border-slateBlue"
+                  className="!h-6 !py-0 !pl-6 !pr-5 !text-[11px] w-28 xl:w-32 bg-white border border-slate-200 rounded-md text-ink placeholder:text-inkLight focus:outline-none focus:border-slateBlue"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery('')}
-                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded text-inkMuted hover:text-ink cursor-pointer"
+                    className="absolute right-1 top-1/2 -translate-y-1/2 p-0.5 rounded text-inkMuted hover:text-ink cursor-pointer"
                     aria-label="Limpiar búsqueda"
                   >
-                    <X className="w-3 h-3" />
+                    <X className="w-2.5 h-2.5" />
                   </button>
                 )}
               </div>
 
               {onBatchSetTopicsSelected && filteredCards.length > 0 && (
-                <div className="flex items-center gap-1.5">
+                <>
                   {unselectedVisibleIds.length > 0 && (
                     <button
                       type="button"
                       onClick={() => onBatchSetTopicsSelected(unselectedVisibleIds, true)}
-                      className="px-2.5 py-1.5 rounded-md bg-salvia hover:bg-emerald-800 text-white text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                      className="h-6 px-1.5 rounded-md bg-salvia hover:bg-emerald-800 text-white text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                       title="Añadir todos los temas filtrados actuales a Mi Selección"
                     >
-                      + Seleccionar grupo ({unselectedVisibleIds.length})
+                      +Sel. ({unselectedVisibleIds.length})
                     </button>
                   )}
                   {hasActiveFilters && selectedVisibleIds.length > 0 && (
                     <button
                       type="button"
                       onClick={() => onBatchSetTopicsSelected(selectedVisibleIds, false)}
-                      className="px-2.5 py-1.5 rounded-md bg-white hover:bg-slate-100 text-inkMuted hover:text-ink border border-slate-200 text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors"
+                      className="h-6 px-1.5 rounded-md bg-white hover:bg-slate-100 text-inkMuted hover:text-ink border border-slate-200 text-[10.5px] font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
                       title="Quitar los temas filtrados actuales de Mi Selección"
                     >
-                      Quitar grupo ({selectedVisibleIds.length})
+                      Quitar ({selectedVisibleIds.length})
                     </button>
                   )}
-                </div>
+                </>
               )}
 
               {hasActiveFilters && (
@@ -980,82 +944,32 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                     setSelectedClusterFilter(null);
                     setSearchQuery('');
                   }}
-                  className="text-[11px] font-semibold text-slateBlue hover:underline whitespace-nowrap cursor-pointer"
+                  className="h-6 px-1.5 rounded-md text-[10.5px] font-semibold text-slateBlue hover:bg-slateBlueLight/50 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Limpiar filtros
+                  Limpiar
                 </button>
               )}
             </div>
           </div>
         </div>
 
-        {showNewTopicForm && (
-          <form
-            onSubmit={handleCreateTopic}
-            className="p-3 rounded-lg bg-paper border border-slate-200 grid grid-cols-1 sm:grid-cols-12 gap-2 items-end"
-          >
-            <div className="sm:col-span-2">
-              <label className="block text-[10px] font-bold text-inkMuted mb-1">N.º Tema</label>
-              <input
-                type="text"
-                placeholder="Ej: 18"
-                value={newNum}
-                onChange={(e) => setNewNum(e.target.value)}
-                className="w-full text-xs font-mono bg-white border border-slate-300 rounded-md px-2 py-1.5"
-                required
-              />
-            </div>
-            <div className="sm:col-span-4">
-              <label className="block text-[10px] font-bold text-inkMuted mb-1">Título Oficial</label>
-              <input
-                type="text"
-                placeholder="Título del tema..."
-                value={newTitle}
-                onChange={(e) => setNewTitle(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-md px-2 py-1.5"
-                required
-              />
-            </div>
-            <div className="sm:col-span-3">
-              <label className="block text-[10px] font-bold text-inkMuted mb-1">Bloque</label>
-              <input
-                type="text"
-                value={newBlock}
-                onChange={(e) => setNewBlock(e.target.value)}
-                className="w-full text-xs bg-white border border-slate-300 rounded-md px-2 py-1.5"
-              />
-            </div>
-            <div className="sm:col-span-3 flex items-center gap-2">
-              <select
-                value={newTanda}
-                onChange={(e) => setNewTanda(Number(e.target.value) as 1 | 2 | 3 | 4)}
-                className="text-xs font-mono bg-white border border-slate-300 rounded-md px-2 py-1.5"
-              >
-                <option value={1}>Tanda 1</option>
-                <option value={2}>Tanda 2</option>
-                <option value={3}>Tanda 3</option>
-                <option value={4}>Tanda 4</option>
-              </select>
-              <label className="flex items-center gap-1 text-[11px] text-ink whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={newIsNavarra}
-                  onChange={(e) => setNewIsNavarra(e.target.checked)}
-                  className="accent-slateBlue"
-                />
-                <span>Foral</span>
-              </label>
-              <button
-                type="submit"
-                className="px-3 py-1.5 bg-slateBlue text-white rounded-md text-xs font-semibold hover:bg-blue-900 whitespace-nowrap cursor-pointer"
-              >
-                Crear
-              </button>
-            </div>
-          </form>
-        )}
-
-        {filteredCards.length === 0 ? (
+        {topics.length === 0 ? (
+          <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 bg-paper space-y-2">
+            <p className="text-xs font-semibold text-ink">
+              Todavía no tienes temas cargados en tu espacio.
+            </p>
+            <p className="text-[11px] text-inkMuted">
+              Sube tu archivo JSON de temario en 1. Diagnóstico para rellenar el Planificador.
+            </p>
+            <button
+              type="button"
+              onClick={onBackToDiagnostic}
+              className="px-3 py-1.5 rounded-md bg-slateBlue hover:bg-blue-900 text-white text-xs font-semibold cursor-pointer"
+            >
+              Ir a 1. Diagnóstico
+            </button>
+          </div>
+        ) : filteredCards.length === 0 ? (
           <div className="p-6 text-center rounded-xl border border-dashed border-slate-300 bg-paper space-y-2">
             <p className="text-xs font-semibold text-ink">
               No se encontraron temas en este filtro
@@ -1161,7 +1075,7 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                               onChangeTopicTanda(topic.id, Number(e.target.value) as 1 | 2 | 3 | 4)
                             }
                             aria-label={`Tanda del tema ${topic.number}`}
-                            className="font-mono text-[10px] text-ink bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-slateBlue cursor-pointer"
+                            className="compact-select font-mono text-[10px] text-ink bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-slateBlue cursor-pointer"
                           >
                             <option value={1}>Tanda 1</option>
                             <option value={2}>Tanda 2</option>
@@ -1223,11 +1137,14 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
           </div>
         ) : (
           /* MODO TARJETAS COMPACTAS: solo Título oficial + Breve descripción (1-2 líneas) */
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
             {filteredCards.map((topic) => {
-              const syn = synergyMap.get(topic.id) ?? getTopicSynergyInfo(topic, topics);
-              const block4 = classifyTopicMacroBlock4(topic);
-              const briefSummary = getTopicBriefSummary(topic, syn);
+              const isExpanded = cardExpandOverrides[topic.id] ?? defaultCardsExpanded;
+              const syn = isExpanded
+                ? (synergyMap.get(topic.id) ?? getTopicSynergyInfo(topic, topics))
+                : undefined;
+              const block4 = isExpanded ? classifyTopicMacroBlock4(topic) : '';
+              const briefSummary = isExpanded ? getTopicBriefSummary(topic, syn) : '';
               const isReady = topic.status === 'ready';
               const isDrafting = topic.status === 'drafting';
               const statusLabel = isReady
@@ -1239,14 +1156,16 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
               return (
                 <div
                   key={topic.id}
-                  className={`rounded-xl p-3 transition-colors flex flex-col justify-between ${
+                  className={`rounded-lg transition-colors flex flex-col justify-between ${
+                    isExpanded ? 'p-2.5 sm:p-3' : 'p-2'
+                  } ${
                     topic.selected
                       ? 'border border-salvia/45 bg-white shadow-2xs'
                       : 'border border-slate-200 bg-paper/70 opacity-90 hover:opacity-100'
                   }`}
                 >
                   <div>
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center justify-between gap-1.5">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <button
                           type="button"
@@ -1268,90 +1187,123 @@ export const ScreenPlanner: React.FC<ScreenPlannerProps> = ({
                         <span className="font-mono text-[11px] font-bold text-slateBlue tabular-nums whitespace-nowrap">
                           Tema {topic.number}
                         </span>
-                        <span className="text-slate-300 text-[10px]" aria-hidden="true">
-                          ·
-                        </span>
-                        <span className="text-[10px] text-inkMuted truncate">
-                          {block4}
+                        {isExpanded && (
+                          <>
+                            <span className="text-slate-300 text-[10px]" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="text-[10px] text-inkMuted truncate">
+                              {block4}
+                            </span>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => onToggleTopicStudied(topic.id)}
+                          aria-pressed={isReady}
+                          aria-label={
+                            isReady
+                              ? `Desmarcar Tema ${topic.number} como estudiado`
+                              : `Marcar Tema ${topic.number} como estudiado`
+                          }
+                          title={
+                            isReady
+                              ? 'Estudiado / Completado (clic para desmarcar)'
+                              : 'Marcar como estudiado / completado (✓)'
+                          }
+                          className={`w-5 h-5 rounded border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                            isReady
+                              ? 'bg-salvia text-white border-salvia hover:bg-emerald-800'
+                              : 'bg-white text-slate-400 border-slate-200 hover:border-salvia/60 hover:text-salvia'
+                          }`}
+                        >
+                          <Check className="w-3 h-3 stroke-[2.5]" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCardExpandOverrides((prev) => ({
+                              ...prev,
+                              [topic.id]: !isExpanded,
+                            }))
+                          }
+                          aria-expanded={isExpanded}
+                          title={isExpanded ? 'Contraer tarjeta' : 'Desplegar detalle'}
+                          aria-label={
+                            isExpanded
+                              ? `Contraer Tema ${topic.number}`
+                              : `Desplegar Tema ${topic.number}`
+                          }
+                          className="w-5 h-5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-inkMuted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                        >
+                          {isExpanded ? (
+                            <ChevronUp className="w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => onOpenTopicWorkspace(topic.id)}
+                      className="text-left w-full group mt-1 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
+                    >
+                      <h3 className="text-[11.5px] font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug line-clamp-2">
+                        {topic.title}
+                      </h3>
+                    </button>
+
+                    {isExpanded && (
+                      <p className="text-[11px] text-inkMuted mt-1 leading-snug line-clamp-2">
+                        {briefSummary}
+                      </p>
+                    )}
+                  </div>
+
+                  {isExpanded && (
+                    <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[10px]">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <select
+                          value={topic.tanda}
+                          onChange={(e) =>
+                            onChangeTopicTanda(topic.id, Number(e.target.value) as 1 | 2 | 3 | 4)
+                          }
+                          aria-label={`Tanda del tema ${topic.number}`}
+                          className="font-mono text-[10px] text-ink bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-slateBlue cursor-pointer"
+                        >
+                          <option value={1}>Tanda 1</option>
+                          <option value={2}>Tanda 2</option>
+                          <option value={3}>Tanda 3</option>
+                          <option value={4}>Tanda 4</option>
+                        </select>
+                        <span
+                          className={`whitespace-nowrap ${
+                            isReady
+                              ? 'text-salvia font-semibold'
+                              : isDrafting
+                                ? 'text-amberAlert font-semibold'
+                                : 'text-inkMuted'
+                          }`}
+                        >
+                          {statusLabel}
                         </span>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => onToggleTopicStudied(topic.id)}
-                        aria-pressed={isReady}
-                        aria-label={
-                          isReady
-                            ? `Desmarcar Tema ${topic.number} como estudiado`
-                            : `Marcar Tema ${topic.number} como estudiado`
-                        }
-                        title={
-                          isReady
-                            ? 'Estudiado / Completado (clic para desmarcar)'
-                            : 'Marcar como estudiado / completado (✓)'
-                        }
-                        className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
-                          isReady
-                            ? 'bg-salvia text-white border-salvia hover:bg-emerald-800'
-                            : 'bg-white text-slate-400 border-slate-200 hover:border-salvia/60 hover:text-salvia'
-                        }`}
+                        onClick={() => onOpenTopicWorkspace(topic.id)}
+                        className="font-semibold text-slateBlue hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
                       >
-                        <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <span>Abrir</span>
+                        <ArrowRight className="w-3 h-3" />
                       </button>
                     </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenTopicWorkspace(topic.id)}
-                      className="text-left w-full group mt-1.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
-                    >
-                      <h3 className="text-xs font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug line-clamp-2">
-                        {topic.title}
-                      </h3>
-                    </button>
-
-                    <p className="text-[11px] text-inkMuted mt-1 leading-snug line-clamp-2">
-                      {briefSummary}
-                    </p>
-                  </div>
-
-                  <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[10px]">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <select
-                        value={topic.tanda}
-                        onChange={(e) =>
-                          onChangeTopicTanda(topic.id, Number(e.target.value) as 1 | 2 | 3 | 4)
-                        }
-                        aria-label={`Tanda del tema ${topic.number}`}
-                        className="font-mono text-[10px] text-ink bg-white border border-slate-200 rounded px-1.5 py-0.5 focus:outline-none focus:border-slateBlue cursor-pointer"
-                      >
-                        <option value={1}>Tanda 1</option>
-                        <option value={2}>Tanda 2</option>
-                        <option value={3}>Tanda 3</option>
-                        <option value={4}>Tanda 4</option>
-                      </select>
-                      <span
-                        className={`whitespace-nowrap ${
-                          isReady
-                            ? 'text-salvia font-semibold'
-                            : isDrafting
-                              ? 'text-amberAlert font-semibold'
-                              : 'text-inkMuted'
-                        }`}
-                      >
-                        {statusLabel}
-                      </span>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onOpenTopicWorkspace(topic.id)}
-                      className="font-semibold text-slateBlue hover:underline inline-flex items-center gap-0.5 whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <span>Abrir</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  </div>
+                  )}
                 </div>
               );
             })}

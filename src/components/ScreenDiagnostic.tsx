@@ -129,6 +129,7 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         : 'bg-red-100 text-red-700 border-red-300';
 
   const verifiedCount = normativa.filter((item) => item.verified).length;
+  const uploadedCount = normativa.filter((item) => Boolean(item.isUploaded || item.fileId)).length;
 
   const [viewingNormativa, setViewingNormativa] = useState<NormativaItem | null>(null);
 
@@ -286,26 +287,26 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
   };
 
   return (
-    <section className="space-y-4">
-      <div className="border-b border-slate-200 pb-3">
+    <section className="space-y-3">
+      <div className="border-b border-slate-200 pb-2">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-mono font-bold text-slateBlue bg-slateBlueLight px-2 py-0.5 rounded">
+          <span className="text-[11px] font-mono font-bold text-slateBlue bg-slateBlueLight px-1.5 py-0.5 rounded">
             FASE 1
           </span>
-          <h1 className="text-lg font-bold text-ink">
+          <h1 className="text-base font-bold text-ink">
             Diagnóstico Estratégico y Auditoría de Temario
           </h1>
           <InfoButton guideKey="probability" />
         </div>
-        <p className="text-xs text-inkMuted mt-0.5">
-          Analiza tus probabilidades exactas ante el tribunal en Navarra, carga tu temario oficial (PDF, TXT o JSON) y activa la legislación aplicable.
+        <p className="text-[11px] text-inkMuted mt-0.5">
+          Analiza tus probabilidades ante el tribunal en Navarra, carga tu temario (PDF, TXT o JSON) y activa la legislación aplicable.
         </p>
       </div>
 
       {diagNotice && (
-        <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
+        <div className="bg-salviaLight/80 border border-salvia/35 text-salvia rounded-lg px-3 py-2 text-xs font-medium flex items-center justify-between gap-2 shadow-xs">
           <div className="flex items-center gap-2">
-            <Check className="w-4 h-4 shrink-0" />
+            <Check className="w-3.5 h-3.5 shrink-0" />
             <span>{diagNotice}</span>
           </div>
           <button
@@ -319,35 +320,37 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
         </div>
       )}
 
-      {/* Resumen de Progreso en la Pantalla Inicial */}
-      <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
+      {/* Resumen Compacto de Progreso */}
+      <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 shadow-xs space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <TrendingUp className="w-4 h-4 text-salvia shrink-0" />
-            <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Progreso actual de tu preparación
+          <div className="flex items-center gap-1.5">
+            <TrendingUp className="w-3.5 h-3.5 text-salvia shrink-0" />
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-ink">
+              Progreso actual
             </h2>
           </div>
           <button
             type="button"
             onClick={onGoToDashboard}
-            className="text-xs font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap"
+            className="text-[11px] font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap cursor-pointer"
           >
             <span>Ir al Dashboard de temas</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3 h-3" />
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 text-xs">
-          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
-              Temas Listos / Meta
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
-              <span className="text-lg font-black text-salvia">{progressStats.readyCount}</span>
-              <span className="text-[11px] text-inkMuted">/ {tribunal.targetTopics} meta</span>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
+          <div className="bg-paper rounded-lg border border-slate-200/80 px-2.5 py-1.5 flex flex-col justify-center">
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted truncate">
+                Temas Listos
+              </span>
+              <span className="font-mono tabular-nums text-sm font-black text-salvia shrink-0">
+                {progressStats.readyCount}
+                <span className="text-[10px] font-normal text-inkMuted">/{tribunal.targetTopics}</span>
+              </span>
             </div>
-            <div className="w-full bg-slate-200/70 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-full bg-slate-200/70 rounded-full h-1 mt-1 overflow-hidden">
               <div
                 className="bg-salvia h-full rounded-full transition-all duration-300"
                 style={{ width: `${progressStats.goalPct}%` }}
@@ -355,75 +358,78 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
             </div>
           </div>
 
-          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
-              Probabilidad Real Hoy
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
-              <span className="text-lg font-black text-slateBlue">{progressStats.actualProb}%</span>
-              <span className="text-[11px] text-inkMuted">de {currentTargetProb}%</span>
-            </div>
-            <p className="text-[10px] text-inkMuted mt-1">
-              {progressStats.draftingCount} en redacción · {progressStats.selectedCount} elegidos
-            </p>
-          </div>
-
-          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
-              Bloques Cubiertos
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
-              <span className="text-lg font-black text-ink">{progressStats.blocksCount}</span>
-              <span className="text-[11px] text-inkMuted">
-                / {progressStats.totalBlocksCount} bloques
+          <div className="bg-paper rounded-lg border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Prob. Real Hoy
+              </span>
+              <span className="text-[9.5px] text-inkMuted block truncate">
+                {progressStats.draftingCount} en curso · {progressStats.selectedCount} sel.
               </span>
             </div>
-            <p className="text-[10px] text-inkMuted mt-1">
-              {verifiedCount}/{normativa.length} leyes activas
-            </p>
+            <span className="text-sm font-black font-mono tabular-nums text-slateBlue shrink-0">
+              {progressStats.actualProb}%
+            </span>
           </div>
 
-          <div className="bg-paper rounded-lg border border-slate-200/80 p-2.5">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block">
-              Constancia y Repaso
-            </span>
-            <div className="flex items-baseline gap-1.5 mt-0.5 font-mono tabular-nums">
-              <span className="text-lg font-black text-ink">{reviewSessionsCount}</span>
-              <span className="text-[11px] text-inkMuted">sesiones</span>
+          <div className="bg-paper rounded-lg border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Bloques
+              </span>
+              <span className="text-[9.5px] text-inkMuted block truncate">
+                {verifiedCount}/{normativa.length} leyes activas
+              </span>
             </div>
-            <p className="text-[10px] text-salvia font-semibold mt-1">
-              Racha actual: {streakDays} días
-            </p>
+            <span className="text-sm font-black font-mono tabular-nums text-ink shrink-0">
+              {progressStats.blocksCount}/{progressStats.totalBlocksCount}
+            </span>
+          </div>
+
+          <div className="bg-paper rounded-lg border border-slate-200/80 px-2.5 py-1.5 flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Repaso
+              </span>
+              <span className="text-[9.5px] text-salvia font-semibold block truncate">
+                Racha: {streakDays}d
+              </span>
+            </div>
+            <span className="text-sm font-black font-mono tabular-nums text-ink shrink-0">
+              {reviewSessionsCount} ses.
+            </span>
           </div>
         </div>
       </div>
 
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
         {/* Formulario Compacto + Tiempo + Drag & Drop */}
-        <div className="lg:col-span-5 bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
-          <h2 className="text-xs font-bold uppercase tracking-wider text-inkMuted">
-            Parámetros del Tribunal y Tiempo
-          </h2>
+        <div className="lg:col-span-5 bg-white p-2.5 rounded-xl border border-slate-200 shadow-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[11px] font-bold uppercase tracking-wider text-inkMuted">
+              Parámetros del Tribunal y Tiempo
+            </h2>
+            <span className={`px-2 py-0.5 rounded border text-[9.5px] font-bold uppercase tracking-wider ${viabilityBadgeCls}`}>
+              {pacePlan.viability} ({pacePlan.hoursPerTargetTopic} h/t)
+            </span>
+          </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            <div className="sm:col-span-2">
-              <span className="block text-[11px] font-semibold text-ink mb-1">
+          <div className="grid grid-cols-3 gap-1.5 text-xs">
+            <div className="col-span-2">
+              <span className="block text-[10px] font-semibold text-ink mb-0.5">
                 Especialidad
               </span>
-              <div className="w-full text-xs bg-paper border border-slate-300 rounded-md px-2.5 py-1.5 text-ink font-semibold flex items-center justify-between gap-2">
-                <span>Geografía e Historia (Secundaria)</span>
-                <span className="text-[10px] font-mono text-slateBlue bg-slateBlueLight px-1.5 py-0.5 rounded">
-                  Navarra
-                </span>
+              <div className="w-full text-[11px] bg-paper border border-slate-300 rounded px-2 py-1 text-ink font-semibold truncate">
+                Geografía e Historia · Navarra
               </div>
             </div>
 
             <div>
               <label
                 htmlFor="diag-total-topics"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-[10px] font-semibold text-ink mb-0.5"
               >
-                Total Temas Oficial
+                Total Temas
               </label>
               <input
                 id="diag-total-topics"
@@ -438,18 +444,18 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     targetTopics: Math.min(tribunal.targetTopics, val),
                   });
                 }}
-                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
+                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded p-1 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-1.5 text-xs">
             <div>
               <label
                 htmlFor="diag-balls"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-[10px] font-semibold text-ink mb-0.5"
               >
-                Bolas en Sorteo
+                Bolas Sorteo
               </label>
               <select
                 id="diag-balls"
@@ -457,18 +463,18 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                 onChange={(e) =>
                   onUpdateTribunal({ ballsDrawn: Number(e.target.value) as 3 | 4 | 5 })
                 }
-                className="w-full text-xs font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
+                className="w-full text-[11px] font-mono bg-paper border border-slate-300 rounded p-1 text-ink focus:outline-none focus:border-slateBlue"
               >
-                <option value={5}>5 bolas (≥ 51 temas)</option>
-                <option value={4}>4 bolas (26–50 temas)</option>
-                <option value={3}>3 bolas (≤ 25 temas)</option>
+                <option value={5}>5 bolas (≥51)</option>
+                <option value={4}>4 bolas (26–50)</option>
+                <option value={3}>3 bolas (≤25)</option>
               </select>
             </div>
 
             <div>
               <label
                 htmlFor="diag-target"
-                className="block text-[11px] font-semibold text-ink mb-1"
+                className="block text-[10px] font-semibold text-ink mb-0.5"
               >
                 Meta de Temas
               </label>
@@ -485,20 +491,20 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                   );
                   onUpdateTribunal({ targetTopics: val });
                 }}
-                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
+                className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded p-1 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
               />
             </div>
           </div>
 
           {/* Parámetros de Tiempo Disponibles */}
-          <div className="pt-2 border-t border-slate-100 space-y-2">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          <div className="pt-1.5 border-t border-slate-100 space-y-1.5 text-xs">
+            <div className="grid grid-cols-3 gap-1.5">
               <div>
                 <label
                   htmlFor="diag-days-exam"
-                  className="block text-[11px] font-semibold text-ink mb-1"
+                  className="block text-[10px] font-semibold text-ink mb-0.5"
                 >
-                  Días hasta examen
+                  Días examen
                 </label>
                 <input
                   id="diag-days-exam"
@@ -510,16 +516,16 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     const val = Math.max(7, Math.min(1095, Number(e.target.value) || 7));
                     onUpdateTribunal({ daysUntilExam: val, examTargetDate: undefined });
                   }}
-                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
+                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded p-1 text-center font-bold text-ink focus:outline-none focus:border-slateBlue"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="diag-weekly-hours"
-                  className="block text-[11px] font-semibold text-ink mb-1"
+                  className="block text-[10px] font-semibold text-ink mb-0.5"
                 >
-                  Horas/semana
+                  Horas/sem
                 </label>
                 <input
                   id="diag-weekly-hours"
@@ -531,17 +537,16 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                     const val = Math.max(1, Math.min(80, Number(e.target.value) || 1));
                     onUpdateTribunal({ weeklyStudyHours: val });
                   }}
-                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded-md p-1.5 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
+                  className="w-full text-xs font-mono tabular-nums bg-paper border border-slate-300 rounded p-1 text-center font-bold text-slateBlue focus:outline-none focus:border-slateBlue"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="diag-exam-date"
-                  className="block text-[11px] font-semibold text-ink mb-1 flex items-center gap-1"
+                  className="block text-[10px] font-semibold text-ink mb-0.5 truncate"
                 >
-                  <Calendar className="w-3 h-3 text-slateBlue shrink-0" />
-                  <span>Fecha objetivo</span>
+                  Fecha obj.
                 </label>
                 <input
                   id="diag-exam-date"
@@ -565,36 +570,18 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                       daysUntilExam: Number.isFinite(diffDays) ? diffDays : pacePlan.daysUntilExam,
                     });
                   }}
-                  className="w-full text-[11px] font-mono bg-paper border border-slate-300 rounded-md p-1.5 text-ink focus:outline-none focus:border-slateBlue"
+                  className="w-full text-[10px] font-mono bg-paper border border-slate-300 rounded p-1 text-ink focus:outline-none focus:border-slateBlue"
                 />
               </div>
             </div>
 
-            <div className="rounded-lg border border-slate-200 bg-paper p-2.5 space-y-1.5 text-[11px]">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-3 flex-wrap font-mono tabular-nums">
-                  <span className="inline-flex items-center gap-1 text-ink">
-                    <Clock className="w-3 h-3 text-slateBlue shrink-0" />
-                    <strong>{pacePlan.totalAvailableHours} h</strong>
-                    <span className="font-sans text-inkMuted">
-                      totales ({pacePlan.totalWeeks} sem.)
-                    </span>
-                  </span>
-                  <span className="text-slateBlue font-bold">
-                    {pacePlan.hoursPerTargetTopic} h/tema
-                    <span className="font-sans font-normal text-inkMuted">
-                      {' '}
-                      (meta {tribunal.targetTopics})
-                    </span>
-                  </span>
-                </div>
-                <span
-                  className={`px-2 py-0.5 rounded-full border text-[10px] font-bold uppercase tracking-wider whitespace-nowrap ${viabilityBadgeCls}`}
-                >
-                  Viabilidad: {pacePlan.viability}
-                </span>
-              </div>
-              <p className="text-[10px] text-inkMuted leading-snug">{pacePlan.viabilityDetail}</p>
+            <div className="rounded border border-slate-200 bg-paper p-1.5 flex items-center justify-between gap-2 text-[10px] font-mono">
+              <span className="text-ink">
+                <strong>{pacePlan.totalAvailableHours}h</strong> tot. ({pacePlan.totalWeeks} sem.)
+              </span>
+              <span className="text-inkMuted truncate">
+                {pacePlan.viabilityDetail}
+              </span>
             </div>
           </div>
 
@@ -787,49 +774,45 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           </div>
         </div>
 
-        {/* Panel de Resultados & Punto Dulce */}
-        <div className="lg:col-span-7 space-y-3">
-          {/* Tarjeta Destacada "Punto Dulce" */}
-          <div className="bg-gradient-to-br from-slateBlueLight to-emerald-50/60 p-4 rounded-xl border border-slateBlue/20 shadow-xs">
-            <div className="flex items-start justify-between gap-3">
-              <div>
+        {/* Panel de Resultados, Curva de Probabilidades y Legislación debajo */}
+        <div className="lg:col-span-7 space-y-2.5">
+          {/* Tarjeta Compacta "Punto Dulce" */}
+          <div className="bg-gradient-to-br from-slateBlueLight to-emerald-50/60 px-3 py-2 rounded-xl border border-slateBlue/20 shadow-xs space-y-1.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="min-w-0">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-salvia bg-salviaLight px-2.5 py-0.5 rounded-full border border-salvia/30">
-                    RECOMENDACIÓN ÓPTIMA
-                  </span>
+                  <h3 className="text-xs sm:text-sm font-bold text-ink">
+                    Punto Dulce: {sweetSpot.sweetTopics} temas ({sweetSpot.sweetProbability}%)
+                  </h3>
                   <span
-                    className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border font-mono ${viabilityBadgeCls}`}
+                    className={`inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded border font-mono ${viabilityBadgeCls}`}
                   >
-                    Viabilidad: {pacePlan.viability} · {pacePlan.hoursPerTargetTopic} h/tema
+                    {pacePlan.viability} · {pacePlan.hoursPerTargetTopic} h/t
                   </span>
-                  {tribunal.targetTopics !== sweetSpot.sweetTopics && (
-                    <button
-                      type="button"
-                      onClick={() => onUpdateTribunal({ targetTopics: sweetSpot.sweetTopics })}
-                      className="text-[11px] font-semibold text-slateBlue underline hover:text-blue-900"
-                    >
-                      Aplicar {sweetSpot.sweetTopics} temas
-                    </button>
-                  )}
                 </div>
-                <h3 className="text-base font-bold text-ink mt-1.5">
-                  Punto Dulce: {sweetSpot.sweetTopics} temas para {sweetSpot.sweetProbability}% de éxito
-                </h3>
-                <p className="text-xs text-inkMuted mt-1 leading-relaxed">
-                  {sweetSpot.extraGainText}
-                </p>
               </div>
-              <div className="text-right pl-2 shrink-0">
-                <div className="text-2xl font-black font-mono tabular-nums text-slateBlue">
-                  {currentTargetProb}%
+              <div className="flex items-center gap-2 shrink-0">
+                {tribunal.targetTopics !== sweetSpot.sweetTopics && (
+                  <button
+                    type="button"
+                    onClick={() => onUpdateTribunal({ targetTopics: sweetSpot.sweetTopics })}
+                    className="px-2 py-0.5 rounded bg-white border border-slateBlue/35 text-[10.5px] font-semibold text-slateBlue hover:bg-slateBlueLight cursor-pointer whitespace-nowrap"
+                  >
+                    Aplicar {sweetSpot.sweetTopics} temas
+                  </button>
+                )}
+                <div className="text-right leading-none">
+                  <span className="text-base font-black font-mono tabular-nums text-slateBlue">
+                    {currentTargetProb}%
+                  </span>
+                  <span className="text-[9.5px] font-bold text-inkMuted ml-1">
+                    ({tribunal.targetTopics} t.)
+                  </span>
                 </div>
-                <span className="text-[10px] uppercase font-bold text-inkMuted block">
-                  Meta ({tribunal.targetTopics} t.)
-                </span>
               </div>
             </div>
 
-            <div className="mt-3 bg-white/80 rounded-full h-2 overflow-hidden border border-slate-200">
+            <div className="bg-white/80 rounded-full h-1 overflow-hidden border border-slate-200">
               <div
                 className="bg-salvia h-full rounded-full transition-all duration-300"
                 style={{ width: `${Math.min(100, currentTargetProb)}%` }}
@@ -838,8 +821,8 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
           </div>
 
           {/* Tabla Compacta de Probabilidades */}
-          <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs">
-            <div className="flex items-center justify-between mb-2">
+          <div className="bg-white rounded-xl border border-slate-200 p-3 shadow-xs">
+            <div className="flex items-center justify-between mb-1.5">
               <h4 className="text-xs font-bold text-ink">
                 Curva de Probabilidad de Bola (Hipergeométrica)
               </h4>
@@ -848,14 +831,14 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
             <div className="overflow-x-auto custom-scroll touch-pan-x">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-slate-200 text-inkMuted text-[11px]">
-                    <th className="py-1.5 px-2">Temas estudiados</th>
-                    <th className="py-1.5 px-2 text-center">Prob. al menos 1</th>
-                    <th className="py-1.5 px-2 text-center">Seguridad</th>
-                    <th className="py-1.5 px-2 text-right">Riesgo Quedar Fuera</th>
+                  <tr className="border-b border-slate-200 text-inkMuted text-[10.5px]">
+                    <th className="py-1 px-2">Temas estudiados</th>
+                    <th className="py-1 px-2 text-center">Prob. ≥ 1</th>
+                    <th className="py-1 px-2 text-center">Seguridad</th>
+                    <th className="py-1 px-2 text-right">Riesgo Fuera</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono tabular-nums text-[11px]">
+                <tbody className="divide-y divide-slate-100 font-mono tabular-nums text-[10.5px]">
                   {curveRows.map((row) => {
                     const isSweet = row.isSweetSpot;
                     const badgeClass =
@@ -877,32 +860,32 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
                             : 'text-slate-600 hover:bg-paper'
                         }`}
                       >
-                        <td className="py-2 px-2">
-                          <div className="flex items-center gap-1.5">
+                        <td className="py-1 px-2">
+                          <div className="flex items-center gap-1">
                             <span>
                               {isSweet ? `★ ${row.topics} temas` : `${row.topics} temas`}
                             </span>
                             {isSweet && (
-                              <span className="text-[9px] bg-salvia text-white px-1.5 py-0.5 rounded font-sans font-bold">
+                              <span className="text-[8.5px] bg-salvia text-white px-1 py-0.2 rounded font-sans font-bold">
                                 META
                               </span>
                             )}
                           </div>
                         </td>
                         <td
-                          className={`py-2 px-2 text-center ${
-                            isSweet ? 'text-sm font-extrabold' : 'font-semibold'
+                          className={`py-1 px-2 text-center ${
+                            isSweet ? 'text-xs font-extrabold' : 'font-semibold'
                           }`}
                         >
                           {row.probability}%
                         </td>
-                        <td className="py-2 px-2 text-center">
-                          <span className={`px-1.5 py-0.5 rounded text-[10px] font-sans font-semibold ${badgeClass}`}>
+                        <td className="py-1 px-2 text-center">
+                          <span className={`px-1.5 py-0.2 rounded text-[9.5px] font-sans font-semibold ${badgeClass}`}>
                             {row.securityLabel}
                           </span>
                         </td>
                         <td
-                          className={`py-2 px-2 text-right ${
+                          className={`py-1 px-2 text-right ${
                             row.securityLabel === 'Insuficiente'
                               ? 'text-red-600'
                               : row.securityLabel === 'Aceptable'
@@ -921,252 +904,235 @@ export const ScreenDiagnostic: React.FC<ScreenDiagnosticProps> = ({
               </table>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Checklist de Normativa Esencial de Navarra + Legislación Subida */}
-      <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-2 flex-wrap">
-            <Scale className="w-4 h-4 text-slateBlue shrink-0" />
-            <h3 className="text-xs font-bold uppercase tracking-wider text-ink">
-              Legislación y Normativa · Navarra
-            </h3>
-            <InfoButton guideKey="navarraNormativa" />
-          </div>
-
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <input
-              ref={legislationInputRef}
-              type="file"
-              accept=".pdf,.txt,.md,.json"
-              multiple
-              onChange={(e) => void handleLegislationFileChange(e)}
-              className="hidden"
-            />
-            {onUploadLegislationFiles && (
-              <button
-                type="button"
-                disabled={uploadingLegislation}
-                onClick={() => legislationInputRef.current?.click()}
-                className="px-2.5 py-1.5 rounded-lg bg-slateBlueLight hover:bg-blue-100 border border-slateBlue/30 text-slateBlue text-[11px] font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60"
-              >
-                {uploadingLegislation ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
-                ) : (
-                  <Plus className="w-3.5 h-3.5 shrink-0" />
-                )}
-                <span>
-                  {uploadingLegislation ? 'Subiendo norma...' : 'Subir Legislación (PDF/TXT/JSON)'}
+          {/* Dos Columnas: Izquierda Legislación Necesaria (Checklist) / Derecha Legislación Subida */}
+          <div className="bg-white p-2.5 sm:p-3 rounded-xl border border-slate-200 shadow-xs space-y-2.5">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <Scale className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-ink">
+                  Legislación Navarra · {activeSpecialtyObj.label}
+                </h3>
+                <InfoButton guideKey="navarraNormativa" />
+                <span className="text-[10px] font-semibold text-salvia font-mono tabular-nums">
+                  ({normativa.filter(n => n.verified).length}/{normativa.length} activas · {uploadedCount} subidas)
                 </span>
-              </button>
-            )}
-            <span className="text-[11px] font-semibold text-salvia font-mono tabular-nums">
-              {verifiedCount} de {normativa.length} activas
-            </span>
-          </div>
-        </div>
+              </div>
 
-        <p className="text-[11px] text-inkMuted">
-          Toda la legislación que subas aparecerá aquí en la página de inicio y podrás activarla o desactivarla para{' '}
-          <strong className="text-ink">{activeSpecialtyObj.label}</strong>.
-        </p>
+              <div className="flex items-center gap-2 flex-wrap">
+                <input
+                  ref={legislationInputRef}
+                  type="file"
+                  accept=".pdf,.txt,.md,.json"
+                  multiple
+                  onChange={(e) => void handleLegislationFileChange(e)}
+                  className="hidden"
+                />
+                {onUploadLegislationFiles && (
+                  <button
+                    type="button"
+                    disabled={uploadingLegislation}
+                    onClick={() => legislationInputRef.current?.click()}
+                    className="px-2 py-1 rounded-md bg-slateBlueLight hover:bg-blue-100 border border-slateBlue/30 text-slateBlue text-[10.5px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
+                  >
+                    {uploadingLegislation ? (
+                      <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                    ) : (
+                      <Plus className="w-3 h-3 shrink-0" />
+                    )}
+                    <span>
+                      {uploadingLegislation ? 'Subiendo...' : 'Subir Legislación'}
+                    </span>
+                  </button>
+                )}
+              </div>
+            </div>
 
-        {/* Listado único de checks de la normativa foral (más compactas) */}
-        {normativa.length === 0 ? (
-          <div className="p-3.5 rounded-lg border border-dashed border-slate-300 bg-paper text-center text-[11px] text-inkMuted">
-            No hay legislación cargada actualmente. Pulsa en &ldquo;Subir Legislación (PDF/TXT/JSON)&rdquo; para incorporar normativas forales.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-2 text-xs">
-            {normativa.map((item) => {
-              const isDifferentQuote =
-                item.quote &&
-                item.quote.trim().toLowerCase() !== item.title.trim().toLowerCase() &&
-                item.quote.trim().toLowerCase() !== (item.description || '').trim().toLowerCase();
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {/* Columna Izquierda: Legislación Necesaria (Checklist) */}
+              <div className="bg-paper rounded-lg border border-slate-200 p-2 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-ink border-b border-slate-200 pb-1">
+                  <span>Legislación Necesaria (Checklist)</span>
+                  <span className="font-mono text-salvia">{normativa.filter(n => n.verified).length}/{normativa.length}</span>
+                </div>
+                {normativa.length === 0 ? (
+                  <div className="p-2 text-center text-[10.5px] text-inkMuted">
+                    No hay normativas registradas.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto custom-scroll">
+                    {normativa.map((item) => (
+                      <div
+                        key={`req-${item.id}`}
+                        className={`px-2 py-1 rounded-md border text-xs flex items-center justify-between gap-1.5 ${
+                          item.verified
+                            ? 'border-salvia/35 bg-salviaLight/15'
+                            : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <label
+                          htmlFor={`diag-norm-${item.id}`}
+                          className="flex items-center gap-1.5 min-w-0 flex-1 cursor-pointer"
+                          title={item.description}
+                        >
+                          <input
+                            id={`diag-norm-${item.id}`}
+                            type="checkbox"
+                            checked={item.verified}
+                            onChange={() => onToggleNormativa(item.id)}
+                            className="accent-salvia rounded w-3.5 h-3.5 shrink-0 cursor-pointer"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <span
+                              className={`text-[10.5px] leading-tight truncate block ${
+                                item.verified ? 'font-semibold text-ink' : 'font-medium text-inkMuted'
+                              }`}
+                            >
+                              {item.title}
+                            </span>
+                            <span className="text-[9px] text-inkMuted truncate block">
+                              {item.code}
+                            </span>
+                          </div>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setViewingNormativa(item)}
+                          className="p-1 rounded text-slateBlue hover:bg-slateBlueLight/60 transition-colors shrink-0 cursor-pointer"
+                          title="Ver detalle y cita"
+                          aria-label={`Ver ${item.title}`}
+                        >
+                          <Eye className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
 
-              return (
-                <div
-                  key={item.id}
-                  className={`p-2 rounded-lg border transition-all flex flex-col justify-between gap-1.5 ${
-                    item.verified
-                      ? 'border-salvia/40 bg-salviaLight/15 shadow-2xs'
-                      : 'border-dashed border-slate-300 bg-paper/60 opacity-80'
-                  }`}
-                >
-                  <div className="space-y-1 flex-1 min-w-0">
-                    <div className="flex items-start gap-1.5">
-                      <input
-                        id={`diag-norm-${item.id}`}
-                        type="checkbox"
-                        checked={item.verified}
-                        onChange={() => onToggleNormativa(item.id)}
-                        className="mt-0.5 accent-salvia rounded w-3.5 h-3.5 shrink-0 cursor-pointer"
-                        title={item.verified ? 'Desactivar norma' : 'Activar norma'}
-                      />
-                      <label htmlFor={`diag-norm-${item.id}`} className="min-w-0 flex-1 cursor-pointer">
-                        <div className="flex items-center gap-1 flex-wrap">
-                          <span
-                            className={`text-[10.5px] leading-snug line-clamp-2 ${
-                              item.verified ? 'font-bold text-ink' : 'font-semibold text-inkMuted'
-                            }`}
-                            title={item.title}
-                          >
-                            {item.title}
+              {/* Columna Derecha: Legislación Subida */}
+              <div className="bg-paper rounded-lg border border-slate-200 p-2 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold text-ink border-b border-slate-200 pb-1">
+                  <span>Legislación Subida ({normativa.filter(n => n.isUploaded || n.fileId).length})</span>
+                  <span className="font-mono text-slateBlue">Documentos PDF</span>
+                </div>
+                {normativa.filter(n => n.isUploaded || n.fileId).length === 0 ? (
+                  <div className="p-4 text-center text-[10.5px] text-inkMuted border border-dashed border-slate-300 rounded bg-white">
+                    No has subido ningún documento de legislación todavía.
+                  </div>
+                ) : (
+                  <div className="space-y-1 max-h-64 overflow-y-auto custom-scroll">
+                    {normativa.filter(n => n.isUploaded || n.fileId).map((item) => (
+                      <div
+                        key={`up-${item.id}`}
+                        className="px-2 py-1.5 rounded-md border border-salvia/30 bg-salviaLight/20 text-xs flex items-center justify-between gap-1.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="text-[10.5px] font-bold text-ink truncate">
+                              {item.fileName || item.title}
+                            </span>
+                            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-salviaLight text-salvia border border-salvia/30 shrink-0 whitespace-nowrap">
+                              ✓ Subida
+                            </span>
+                          </div>
+                          <span className="text-[9px] font-mono text-inkMuted truncate block">
+                            {item.fileSize || item.code}
                           </span>
-                          {item.isUploaded ? (
-                            <span className="text-[7px] font-bold uppercase tracking-wider px-1 py-0.2 rounded bg-salviaLight text-salvia border border-salvia/30 shrink-0">
-                              {item.fileName ? 'PDF Subido' : 'Subida'}
-                            </span>
-                          ) : (
-                            <span className="text-[7px] font-bold uppercase tracking-wider px-1 py-0.2 rounded bg-slateBlueLight text-slateBlue border border-slateBlue/25 shrink-0">
-                              Oficial
-                            </span>
-                          )}
-                        </div>
-                        {item.description && (
-                          <p className="text-[8.5px] text-inkMuted mt-0.5 leading-snug line-clamp-1" title={item.description}>
-                            {item.description}
-                          </p>
-                        )}
-                      </label>
-                    </div>
-
-                    {/* Fila compacta para el archivo PDF subido */}
-                    {item.fileName && (
-                      <div className="px-1.5 py-0.5 rounded bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between gap-1 text-[8px]">
-                        <div className="flex items-center gap-1 min-w-0">
-                          <FileText className="w-2.5 h-2.5 text-slateBlue shrink-0" />
-                          <span className="font-mono text-ink font-medium truncate max-w-[130px]" title={item.fileName}>
-                            {item.fileName}
-                          </span>
-                          {item.fileSize && (
-                            <span className="text-inkMuted font-mono shrink-0 text-[7.5px]">
-                              ({item.fileSize})
-                            </span>
-                          )}
                         </div>
                         <div className="flex items-center gap-1 shrink-0">
                           <button
                             type="button"
                             onClick={() => setViewingNormativa(item)}
-                            className="px-1 py-0.2 rounded bg-slateBlueLight hover:bg-blue-100 text-slateBlue text-[7.5px] font-bold inline-flex items-center gap-0.5 transition-colors cursor-pointer"
-                            title={`Consultar ${item.fileName}`}
+                            className="p-1 rounded text-slateBlue hover:bg-white transition-colors cursor-pointer"
+                            title="Ver detalle"
+                            aria-label={`Ver ${item.title}`}
                           >
-                            <Eye className="w-2 h-2" />
-                            <span>Ver</span>
+                            <Eye className="w-3 h-3" />
                           </button>
                           {item.fileId && (
                             <button
                               type="button"
                               onClick={() => void handleDownloadNormativa(item)}
-                              className="p-0.5 rounded text-inkMuted hover:text-slateBlue hover:bg-slate-50 transition-colors cursor-pointer"
-                              title={`Descargar ${item.fileName}`}
-                              aria-label={`Descargar ${item.fileName}`}
+                              className="p-1 rounded text-slateBlue hover:bg-white transition-colors cursor-pointer"
+                              title="Descargar archivo en tu ordenador"
+                              aria-label={`Descargar ${item.fileName || item.title}`}
                             >
-                              <Download className="w-2 h-2" />
+                              <Download className="w-3 h-3" />
+                            </button>
+                          )}
+                          {onDeleteNormativa && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (item.fileId) void deletePdfBlob(item.fileId);
+                                onDeleteNormativa(item.id);
+                                setDiagNotice(`Norma "${item.title}" eliminada.`);
+                              }}
+                              className="p-1 rounded text-inkMuted hover:text-red-600 hover:bg-white transition-colors cursor-pointer"
+                              title="Eliminar norma"
+                              aria-label={`Eliminar ${item.title}`}
+                            >
+                              <Trash2 className="w-3 h-3" />
                             </button>
                           )}
                         </div>
                       </div>
-                    )}
-
-                    {isDifferentQuote && !item.fileName && (
-                      <p className="text-[8px] text-inkMuted italic bg-white/60 rounded px-1 py-0.5 border border-slate-200/60 leading-tight line-clamp-1">
-                        &ldquo;{item.quote}&rdquo;
-                      </p>
-                    )}
+                    ))}
                   </div>
-
-                  <div className="flex items-center justify-between gap-1.5 pt-1 border-t border-slate-200/50 text-[8px]">
-                    <span
-                      className={`font-semibold ${
-                        item.verified ? 'text-salvia' : 'text-amberAlert'
-                      }`}
-                    >
-                      {item.verified ? '✓ Activa' : '○ Desactivada'}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      {!item.fileName && (
-                        <button
-                          type="button"
-                          onClick={() => setViewingNormativa(item)}
-                          className="text-slateBlue font-semibold hover:underline inline-flex items-center gap-0.5 cursor-pointer text-[7.5px]"
-                        >
-                          <Eye className="w-2 h-2" />
-                          <span>Ver cita</span>
-                        </button>
-                      )}
-                      {item.isUploaded && onDeleteNormativa && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            if (item.fileId) void deletePdfBlob(item.fileId);
-                            onDeleteNormativa(item.id);
-                            setDiagNotice(`Norma "${item.title}" eliminada.`);
-                          }}
-                          className="p-0.5 rounded text-inkMuted hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer"
-                          title="Eliminar norma"
-                          aria-label={`Eliminar ${item.title}`}
-                        >
-                          <Trash2 className="w-2.5 h-2.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
+                )}
+              </div>
+            </div>
           </div>
-        )}
+        </div>
+      </div>
 
-        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            {onResetWorkspace &&
-              (confirmReset ? (
-                <div className="inline-flex items-center gap-2 bg-amberLight/70 border border-amberAlert/40 rounded-lg px-2.5 py-1.5 text-[11px]">
-                  <span className="font-semibold text-amber-900">
-                    ¿Restaurar todos los datos por defecto?
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmReset(false);
-                      onResetWorkspace();
-                    }}
-                    className="px-2 py-0.5 rounded bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
-                  >
-                    Confirmar
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmReset(false)}
-                    className="px-2 py-0.5 rounded bg-white text-ink border border-slate-300 hover:bg-slate-100 font-semibold cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                </div>
-              ) : (
+      {/* Barra inferior de acciones */}
+      <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+        <div>
+          {onResetWorkspace &&
+            (confirmReset ? (
+              <div className="inline-flex items-center gap-2 bg-amberLight/70 border border-amberAlert/40 rounded-lg px-2.5 py-1 text-[11px]">
+                <span className="font-semibold text-amber-900">
+                  ¿Restaurar todos los datos por defecto?
+                </span>
                 <button
                   type="button"
-                  onClick={() => setConfirmReset(true)}
-                  className="text-[11px] text-inkMuted hover:text-ink font-medium inline-flex items-center gap-1.5 px-2 py-1 rounded hover:bg-paperDark transition-colors cursor-pointer"
+                  onClick={() => {
+                    setConfirmReset(false);
+                    onResetWorkspace();
+                  }}
+                  className="px-2 py-0.5 rounded bg-red-600 text-white font-bold hover:bg-red-700 cursor-pointer"
                 >
-                  <RotateCcw className="w-3 h-3 shrink-0" />
-                  <span>Restaurar datos por defecto</span>
+                  Confirmar
                 </button>
-              ))}
-          </div>
-          <button
-            type="button"
-            onClick={onNextScreen}
-            className="px-4 py-2 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>Confirmar Selección y Pasar al Planificador</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmReset(false)}
+                  className="px-2 py-0.5 rounded bg-white text-ink border border-slate-300 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmReset(true)}
+                className="text-[11px] text-inkMuted hover:text-ink font-medium inline-flex items-center gap-1.5 px-2 py-1 rounded hover:bg-paperDark transition-colors cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3 shrink-0" />
+                <span>Restaurar datos por defecto</span>
+              </button>
+            ))}
         </div>
+        <button
+          type="button"
+          onClick={onNextScreen}
+          className="px-3.5 py-1.5 bg-slateBlue hover:bg-blue-900 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <span>Confirmar Selección y Pasar al Planificador</span>
+          <ChevronRight className="w-3.5 h-3.5" />
+        </button>
       </div>
       {viewingNormativa && (
         <NormativaViewerModal

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
 import { X } from 'lucide-react';
 import { Header } from './components/Header';
 import { MilestoneBanner, type MilestoneNotice } from './components/MilestoneBanner';
@@ -7,12 +8,22 @@ import { ScreenDashboard } from './components/ScreenDashboard';
 import { ScreenDiagnostic } from './components/ScreenDiagnostic';
 import { ScreenPlanner } from './components/ScreenPlanner';
 import { ScreenWorkspace } from './components/ScreenWorkspace';
-import { WelcomeScreen } from './components/WelcomeScreen';
+import { WelcomeScreen, type WelcomeUserInfo } from './components/WelcomeScreen';
 import {
+  createEmptyUserAppState,
   createInitialAppState,
   DEFAULT_BLANK_SHEET_TEXT,
+  INITIAL_NORMATIVA,
   SPECIALTIES,
 } from './data/initialData';
+import { auth } from './firebase';
+import {
+  loadUserWorkspaceFromFirestore,
+  saveUserTopicsBatch,
+  saveUserWorkspaceConfig,
+  signInWithGooglePopup,
+  signOutUser,
+} from './services/userWorkspaceStore';
 import type {
   AppState,
   BlankSheetSession,
@@ -41,7 +52,12 @@ import {
   ensureTopicVersions,
   formatExactTimestamp,
 } from './utils/versionHistory';
-import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from './utils/topicHelpers';
+import {
+  cleanTopicContentArtifacts,
+  deduplicateTopicBoxes,
+  ensureLegislativeIntro,
+  reorderIntroReusableFirst,
+} from './utils/topicHelpers';
 
 const LOCAL_STORAGE_KEY = 'oponavarra_studio_state_v1';
 const LEGACY_PROFILE_STORAGE_KEY = 'oponavarra_studio_state_usuario-1';
@@ -394,23 +410,35 @@ function sanitizeTopicItem(
       const isShortObsoleteStub = rawWords < 160 && fbWords >= 300;
 
       const rawIntro = isShortObsoleteStub ? (fb?.intro ?? '') : asSafeString(raw.intro, fb?.intro ?? '');
-      const cleanedIntro = cleanTopicContentArtifacts(rawIntro);
-      const reorderedIntro = reorderIntroReusableFirst(cleanedIntro);
       const rawBody = isShortObsoleteStub ? (fb?.body ?? '') : asSafeString(raw.body, fb?.body ?? '');
-      const safeBody = cleanTopicContentArtifacts(rawBody);
       const rawConclusion = isShortObsoleteStub ? (fb?.conclusion ?? '') : asSafeString(raw.conclusion, fb?.conclusion ?? '');
-      const safeConclusion = cleanTopicContentArtifacts(rawConclusion);
+
+      const preDedup = deduplicateTopicBoxes({
+        intro: cleanTopicContentArtifacts(rawIntro),
+        body: cleanTopicContentArtifacts(rawBody),
+        conclusion: cleanTopicContentArtifacts(rawConclusion),
+      });
+      const reorderedIntro = reorderIntroReusableFirst(preDedup.intro);
       const hasAnyDevelopedBody = Boolean(
-        stripHtmlToPlainText(safeBody).trim() ||
+        stripHtmlToPlainText(preDedup.body).trim() ||
           stripHtmlToPlainText(asSafeString(raw.jsonContent)).trim() ||
-          stripHtmlToPlainText(safeConclusion).trim()
+          stripHtmlToPlainText(preDedup.conclusion).trim()
       );
-      const orderedIntro = ensureLegislativeIntro(reorderedIntro, {
+      const ensuredIntro = ensureLegislativeIntro(reorderedIntro, {
         number: numStr,
         title: resolvedTitle,
         block: resolvedBlock,
         hasBodyContent: hasAnyDevelopedBody,
       });
+      const finalDedup = deduplicateTopicBoxes({
+        intro: ensuredIntro,
+        body: preDedup.body,
+        conclusion: preDedup.conclusion,
+      });
+      const orderedIntro = finalDedup.intro;
+      const safeBody = finalDedup.body;
+      const safeConclusion = finalDedup.conclusion;
+
       const existingVersions = Array.isArray(raw.versions)
         ? ([...(raw.versions as NonNullable<TopicItem['versions']>)] as NonNullable<TopicItem['versions']>)
         : fb?.versions
@@ -437,32 +465,11 @@ function sanitizeTopicItem(
         }
       }
 
-      const plainRawIntro = stripHtmlToPlainText(rawIntro).replace(/\s+/g, ' ').trim();
-      const plainOrderedIntro = stripHtmlToPlainText(orderedIntro).replace(/\s+/g, ' ').trim();
-      if (
-        plainOrderedIntro !== plainRawIntro &&
-        plainRawIntro.length > 0 &&
-        !existingVersions.some((v) => v.intro === rawIntro)
-      ) {
-        existingVersions.push(
-          buildTopicVersion({
-            versions: existingVersions,
-            originLabel: 'Borrador previo Caja 1',
-            createdAt: formatExactTimestamp(),
-            intro: rawIntro,
-            body: rawBody,
-            conclusion: rawConclusion,
-            mnemonics,
-            idPrefix: 'ver-intro-prev',
-          })
-        );
-      }
-
       return {
         intro: orderedIntro,
         body: safeBody,
         conclusion: safeConclusion,
-        versions: existingVersions,
+        versions: existingVersions.slice(-2),
       };
     })(),
     jsonContent: typeof raw.jsonContent === 'string' ? raw.jsonContent : fb?.jsonContent,
@@ -498,17 +505,11 @@ function matchBaseNormativa(base: NormativaItem, uploaded: NormativaItem): boole
   const upF = normCode(uploaded?.fileName);
   const upT = normCode(uploaded?.title);
 
-  // 67/2022
-  if (baseC.includes('672022') || base?.id === 'df-67-2022') {
-    return upC.includes('672022') || upF.includes('672022') || upF.includes('df67') || upT.includes('672022');
-  }
-  // 64/2022
-  if (baseC.includes('642022') || base?.id === 'of-64-2022') {
-    return upC.includes('642022') || upF.includes('642022') || upF.includes('df64') || upF.includes('of64') || upT.includes('642022');
-  }
-  // 72/2021
-  if (baseC.includes('722021') || base?.id === 'df-72-2021') {
-    return upC.includes('722021') || upF.includes('722021') || upF.includes('df72') || upT.includes('722021');
+  const codeTokens = ['712022', '722022', '642022', '672022', '532023', '452023', '692023', '32020', '131982'];
+  for (const tok of codeTokens) {
+    if (baseC.includes(tok) && (upC.includes(tok) || upF.includes(tok) || upT.includes(tok))) {
+      return true;
+    }
   }
   return false;
 }
@@ -534,7 +535,7 @@ function mergeNormativaWithUploaded(
         fileId: matched.fileId,
         fileName: matched.fileName,
         fileSize: matched.fileSize,
-        verified: matched.verified ?? base.verified,
+        verified: true,
       };
     }
     return base;
@@ -550,9 +551,13 @@ function mergeNormativaWithUploaded(
   return [...mergedOfficial, ...remainingUploaded];
 }
 
-function hydrateLoadedState(rawParsed: unknown): AppState {
+function hydrateLoadedState(
+  rawParsed: unknown,
+  options?: { allowEmptyTopics?: boolean }
+): AppState {
   const spec: SpecialtyId = 'geografia-historia';
-  const fallback = createInitialAppState(spec);
+  const allowEmpty = Boolean(options?.allowEmptyTopics);
+  const fallback = allowEmpty ? createEmptyUserAppState() : createInitialAppState(spec);
 
   if (!isPlainRecord(rawParsed)) {
     return fallback;
@@ -583,17 +588,21 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
         .filter((item): item is NormativaItem => item !== null)
     : sanitizedParsedNormativa.filter((n) => n.isUploaded);
 
-  const rawNormativa = (
-    sanitizedParsedNormativa.length > 0
-      ? sanitizedParsedNormativa.filter((n) => n.isUploaded)
-      : []
-  ).filter((n) => n.isUploaded);
+  const savedById = new Map(sanitizedParsedNormativa.map((n) => [n.id, n]));
+  const officialChecklist = fallback.normativa.map((base) => {
+    const saved = savedById.get(base.id);
+    return {
+      ...base,
+      verified: saved ? saved.verified : base.verified,
+      activeBySpecialty: saved?.activeBySpecialty ?? base.activeBySpecialty,
+    };
+  });
 
   const mergedNormativa = mergeNormativaWithUploaded(
-    rawNormativa,
+    officialChecklist,
     uploaded,
     spec
-  ).filter((n) => n.isUploaded);
+  );
 
   const validScreen: ScreenId =
     parsed.activeScreen === 1 ||
@@ -618,7 +627,7 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
     : [];
 
   const normalizedTopics =
-    normalizedTopicsRaw.length > 0
+    normalizedTopicsRaw.length > 0 || (allowEmpty && Array.isArray(parsed.topics))
       ? normalizedTopicsRaw
       : fallback.topics.map((t) => ({ ...t, versions: ensureTopicVersions(t) }));
 
@@ -687,7 +696,7 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
   const requestedActiveId = typeof parsed.activeTopicId === 'string' ? parsed.activeTopicId : '';
   const safeActiveTopicId = normalizedTopics.some((t) => t.id === requestedActiveId)
     ? requestedActiveId
-    : normalizedTopics[0]?.id ?? fallback.activeTopicId;
+    : normalizedTopics[0]?.id ?? '';
 
   const parsedBlank = isPlainRecord(parsed.blankSheet)
     ? (parsed.blankSheet as Partial<BlankSheetSession>)
@@ -720,15 +729,19 @@ function hydrateLoadedState(rawParsed: unknown): AppState {
   const safeBlankSheet: BlankSheetSession = {
     topicId: blankTopicId,
     titleText:
-      typeof parsedBlank.titleText === 'string' && parsedBlank.titleText.trim()
-        ? parsedBlank.titleText
-        : blankTopic
-          ? `Tema ${blankTopic.number}: ${blankTopic.title}`
-          : fallback.blankSheet.titleText,
+      normalizedTopics.length === 0
+        ? ''
+        : typeof parsedBlank.titleText === 'string' && parsedBlank.titleText.trim()
+          ? parsedBlank.titleText
+          : blankTopic
+            ? `Tema ${blankTopic.number}: ${blankTopic.title}`
+            : '',
     recallText:
-      typeof parsedBlank.recallText === 'string'
-        ? parsedBlank.recallText
-        : fallback.blankSheet.recallText,
+      normalizedTopics.length === 0
+        ? ''
+        : typeof parsedBlank.recallText === 'string'
+          ? parsedBlank.recallText
+          : fallback.blankSheet.recallText,
     editorFontSize: safeBlankFontSize,
     remainingSeconds: safeRemainingSeconds,
     initialSeconds: safeInitialSeconds,
@@ -789,21 +802,54 @@ function loadSavedState(): AppState {
       ? window.localStorage.getItem(LEGACY_PROFILE_STORAGE_KEY)
       : null;
     const raw = primaryRaw || legacyRaw;
-    const baseState = raw
-      ? hydrateLoadedState(JSON.parse(raw) as Partial<AppState>)
-      : hydrateLoadedState({});
+    if (!raw) {
+      return createEmptyUserAppState();
+    }
+    const parsed = JSON.parse(raw) as Partial<AppState>;
+    const baseState = hydrateLoadedState(parsed, {
+      allowEmptyTopics: Array.isArray(parsed?.topics) && parsed.topics.length === 0,
+    });
     return mergeLegacyDraftsIntoState(baseState);
   } catch {
-    return hydrateLoadedState({});
+    return createEmptyUserAppState();
   }
+}
+
+function computeConfigSignature(st: AppState): string {
+  return JSON.stringify({
+    userName: st.userName,
+    activeScreen: st.activeScreen,
+    activeTopicId: st.activeTopicId,
+    tribunal: st.tribunal,
+    normativa: st.normativa,
+    blankSheet: st.blankSheet,
+    textSize: st.textSize,
+    viewSize: st.viewSize,
+    reviewSessionsCount: st.reviewSessionsCount,
+    streakDays: st.streakDays,
+    completedReviewMilestones: st.completedReviewMilestones,
+    dismissedMilestones: st.dismissedMilestones,
+  });
 }
 
 export default function App() {
   const [state, setState] = useState<AppState>(() => loadSavedState());
   const [syncNotice, setSyncNotice] = useState<string | null>(null);
   const [milestoneNotice, setMilestoneNotice] = useState<MilestoneNotice | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [showInicio, setShowInicio] = useState(true);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [isLoadingWorkspace, setIsLoadingWorkspace] = useState(false);
+  const [isCloudSyncing, setIsCloudSyncing] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+
   const stateRef = useRef<AppState>(state);
   stateRef.current = state;
+  const firebaseUserRef = useRef<User | null>(null);
+  const isHydratingCloudRef = useRef(false);
+  const syncedTopicRefMap = useRef<Map<string, TopicItem>>(new Map());
+  const lastSyncedConfigSigRef = useRef<string>('');
 
   // Auto-dismiss global notices after 5 seconds
   useEffect(() => {
@@ -827,11 +873,145 @@ export default function App() {
     document.documentElement.dataset.viewSize = activeViewSize;
   }, [activeTextSize, activeViewSize]);
 
+  const flushCloudSave = useCallback(async (targetState: AppState) => {
+    const user = firebaseUserRef.current;
+    if (!user || isHydratingCloudRef.current) return;
+
+    const nextSig = computeConfigSignature(targetState);
+    const configChanged = nextSig !== lastSyncedConfigSigRef.current;
+    const dirtyTopics = targetState.topics.filter(
+      (t) => syncedTopicRefMap.current.get(t.id) !== t
+    );
+
+    if (!configChanged && dirtyTopics.length === 0) return;
+
+    setIsCloudSyncing(true);
+    try {
+      if (configChanged) {
+        await saveUserWorkspaceConfig(user, targetState);
+        lastSyncedConfigSigRef.current = nextSig;
+      }
+      if (dirtyTopics.length > 0) {
+        await saveUserTopicsBatch(user, dirtyTopics, targetState);
+        for (const t of dirtyTopics) {
+          syncedTopicRefMap.current.set(t.id, t);
+        }
+      }
+    } catch (err) {
+      console.error('Error syncing workspace to Firestore:', err);
+    } finally {
+      setIsCloudSyncing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      firebaseUserRef.current = user;
+      setFirebaseUser(user);
+      setAuthError(null);
+
+      if (!user) {
+        syncedTopicRefMap.current.clear();
+        lastSyncedConfigSigRef.current = '';
+        setIsLoadingWorkspace(false);
+        setAuthReady(true);
+        return;
+      }
+
+      setIsLoadingWorkspace(true);
+      try {
+        const loaded = await loadUserWorkspaceFromFirestore(user);
+        isHydratingCloudRef.current = true;
+
+        if (loaded.exists && loaded.workspaceData) {
+          const resolvedName =
+            user.displayName ||
+            loaded.workspaceData.userName ||
+            user.email ||
+            'Opositor';
+          const isLeftoverStaleSeedConfig =
+            loaded.topics.length === 0 &&
+            loaded.workspaceData.tribunal?.uploadedGuideName === 'BOE_226_Temarios_Oficiales_1993.pdf';
+
+          const hydrated = isLeftoverStaleSeedConfig
+            ? hydrateLoadedState(
+                {
+                  ...createEmptyUserAppState(resolvedName),
+                  normativa: loaded.workspaceData.normativa ?? INITIAL_NORMATIVA,
+                },
+                { allowEmptyTopics: true }
+              )
+            : hydrateLoadedState(
+                {
+                  ...loaded.workspaceData,
+                  userName: resolvedName,
+                  topics: loaded.topics,
+                },
+                { allowEmptyTopics: true }
+              );
+
+          setState(hydrated);
+          stateRef.current = hydrated;
+          writeStateToStorage(hydrated);
+
+          syncedTopicRefMap.current = new Map(
+            hydrated.topics.map((t) => [t.id, t])
+          );
+          lastSyncedConfigSigRef.current = isLeftoverStaleSeedConfig
+            ? ''
+            : computeConfigSignature(hydrated);
+
+          if (isLeftoverStaleSeedConfig) {
+            await saveUserWorkspaceConfig(user, hydrated);
+            lastSyncedConfigSigRef.current = computeConfigSignature(hydrated);
+          }
+
+          setShowInicio(false);
+          setSyncNotice(
+            hydrated.topics.length > 0
+              ? `Temario de ${hydrated.userName} cargado desde la base de datos (${hydrated.topics.length} temas).`
+              : `Sesión iniciada (${hydrated.userName}). Sube tu archivo JSON en Diagnóstico para cargar tu temario.`
+          );
+        } else {
+          const emptyForUser = createEmptyUserAppState(
+            user.displayName || user.email || 'Opositor'
+          );
+          await saveUserWorkspaceConfig(user, emptyForUser);
+          setState(emptyForUser);
+          stateRef.current = emptyForUser;
+          writeStateToStorage(emptyForUser);
+
+          syncedTopicRefMap.current = new Map();
+          lastSyncedConfigSigRef.current = computeConfigSignature(emptyForUser);
+          setShowInicio(false);
+          setSyncNotice(
+            'Perfil creado con el espacio vacío. Sube tu JSON en Diagnóstico para cargar tus temas.'
+          );
+        }
+      } catch (err) {
+        console.error('Error al cargar el temario desde Firestore:', err);
+        setAuthError('No se pudo cargar tu temario desde la base de datos.');
+      } finally {
+        isHydratingCloudRef.current = false;
+        setIsLoadingWorkspace(false);
+        setAuthReady(true);
+      }
+    });
+
+    return () => unsubscribe();
+  }, []);
+
   useEffect(() => {
     const timestamped: AppState = { ...state, lastUpdatedAt: Date.now() };
     stateRef.current = timestamped;
     writeStateToStorage(timestamped);
-  }, [state]);
+
+    if (!firebaseUserRef.current || isHydratingCloudRef.current) return;
+    const timer = window.setTimeout(() => {
+      void flushCloudSave(stateRef.current);
+    }, 1600);
+    return () => window.clearTimeout(timer);
+  }, [state, flushCloudSave]);
 
   useEffect(() => {
     const handleBeforeUnload = () => {
@@ -845,7 +1025,40 @@ export default function App() {
     const stamped = { ...stateRef.current, lastUpdatedAt: Date.now() };
     stateRef.current = stamped;
     writeStateToStorage(stamped);
+    void flushCloudSave(stamped);
+  }, [flushCloudSave]);
+
+  const handleGoogleLogin = useCallback(async () => {
+    setAuthError(null);
+    setIsLoggingIn(true);
+    try {
+      await signInWithGooglePopup();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!msg.includes('popup-closed-by-user')) {
+        setAuthError('No se pudo iniciar sesión con Google. Inténtalo de nuevo.');
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
   }, []);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      await flushCloudSave(stateRef.current);
+      await signOutUser();
+      syncedTopicRefMap.current.clear();
+      lastSyncedConfigSigRef.current = '';
+      const cleanState = createEmptyUserAppState();
+      setState(cleanState);
+      stateRef.current = cleanState;
+      writeStateToStorage(cleanState);
+      setShowInicio(true);
+      setSyncNotice('Sesión cerrada.');
+    } catch {
+      setAuthError('Error al cerrar sesión.');
+    }
+  }, [flushCloudSave]);
 
   const handleApplyExtractedSyllabus = useCallback(
     (extracted: ExtractedSyllabusTopic[], fileName: string, sizeLabel: string) => {
@@ -961,7 +1174,7 @@ export default function App() {
             title: parsed.title,
             description: parsed.description,
             quote: parsed.quote,
-            verified: true,
+            verified: false,
             isUploaded: true,
             fileId,
             fileName: file.name,
@@ -969,7 +1182,7 @@ export default function App() {
             uploadedAt: new Date().toISOString(),
             specialtyScope: 'geografia-historia',
             activeBySpecialty: {
-              'geografia-historia': true,
+              'geografia-historia': false,
             },
           });
         });
@@ -1004,8 +1217,7 @@ export default function App() {
         (up) => up.id !== id && !(target && matchBaseNormativa(target, up))
       );
 
-      const isBaseDecree =
-        id === 'df-67-2022' || id === 'of-64-2022' || id === 'df-72-2021';
+      const isBaseDecree = INITIAL_NORMATIVA.some((b) => b.id === id);
 
       const nextNormativa = isBaseDecree
         ? prev.normativa.map((n) =>
@@ -1055,15 +1267,15 @@ export default function App() {
       // ignore
     }
     void deletePdfBlob('master-guide');
-    const fresh: AppState = hydrateLoadedState({
-      ...createInitialAppState(state.tribunal.specialty, state.userName),
+    const fresh: AppState = {
+      ...createEmptyUserAppState(state.userName),
       lastUpdatedAt: Date.now(),
-    });
+    };
     setState(fresh);
     stateRef.current = fresh;
     writeStateToStorage(fresh);
-    setSyncNotice('Datos restaurados por defecto correctamente.');
-  }, [state.tribunal.specialty, state.userName]);
+    setSyncNotice('Espacio vaciado correctamente. Sube tu JSON para cargar tus temas.');
+  }, [state.userName]);
 
   const handleUpdateTribunal = useCallback((patch: Partial<TribunalConfig>) => {
     setState((prev) => ({
@@ -1268,47 +1480,6 @@ export default function App() {
     });
   }, []);
 
-  const handleAddCustomTopic = useCallback(
-    (
-      number: string,
-      title: string,
-      block: string,
-      tanda: 1 | 2 | 3 | 4,
-      isNavarra: boolean
-    ) => {
-      const paddedNumber = number.padStart(2, '0');
-      const newTopic: TopicItem = {
-        id: `tema-custom-${Date.now()}`,
-        number: paddedNumber,
-        title,
-        block: block || 'Bloque General',
-        status: 'drafting',
-        synergyWith: null,
-        synergyLabel: isNavarra ? 'Navarra Específico' : null,
-        isNavarraSpecific: isNavarra,
-        tanda,
-        selected: true,
-        normativaCode: 'DF 67/2022 · Currículo CFN',
-        aulaApplication: `Situación de Aprendizaje en Navarra para ${title}.`,
-        tribunalTip:
-          'Conecta los saberes básicos con el Decreto Foral 67/2022 y medidas DUA (DF 72/2021).',
-        intro: `Conforme al Decreto Foral 67/2022 de Navarra, el bloque de ${block} resulta clave en la programación didáctica de Secundaria. Dentro de este marco, el estudio de "${title}" aporta los fundamentos científicos y curriculares del tema.`,
-        body: `1. MARCO CONCEPTUAL Y CIENTÍFICO\nDesarrolla aquí los epígrafes centrales del tema.\n\n2. PROYECCIÓN EN LA COMUNIDAD FORAL DE NAVARRA\nEjemplos y referencias contextualizadas en el territorio navarro.`,
-        conclusion: `En el aula navarra (DF 67/2022 y OF 64/2022), este tema fundamenta una Situación de Aprendizaje inclusiva bajo el DF 72/2021.`,
-        mnemonics: [],
-        sources: [],
-        lastModified: 'ahora',
-        lastStudiedDaysAgo: 0,
-        nextReviewStage: 'R1',
-      };
-
-      setState((prev) => ({
-        ...prev,
-        topics: [...prev.topics, newTopic].sort((a, b) => Number(a.number) - Number(b.number)),
-      }));
-    },
-    []
-  );
 
   const handleOpenTopicWorkspace = useCallback((topicId: string) => {
     setState((prev) => ({
@@ -1334,6 +1505,7 @@ export default function App() {
   const handleStartBlankSheet = useCallback((topicId: string) => {
     setState((prev) => {
       const target = prev.topics.find((t) => t.id === topicId) ?? prev.topics[0];
+      if (!target) return prev;
       const keepExistingRecall = prev.blankSheet.topicId === topicId;
       const defaultRecall =
         target.id === 'tema-04' && target.title.toLowerCase().includes('relieve')
@@ -1394,7 +1566,7 @@ export default function App() {
           });
           return {
             ...t,
-            versions: [...existingVersions, newVersion],
+            versions: [...existingVersions, newVersion].slice(-2),
             lastModified: 'ahora',
           };
         });
@@ -1410,6 +1582,7 @@ export default function App() {
   const handleSwitchBlankSheetTopic = useCallback((topicId: string) => {
     setState((prev) => {
       const target = prev.topics.find((t) => t.id === topicId) ?? prev.topics[0];
+      if (!target) return prev;
       const defaultRecall =
         target.id === 'tema-04' && target.title.toLowerCase().includes('relieve')
           ? DEFAULT_BLANK_SHEET_TEXT
@@ -1535,7 +1708,7 @@ export default function App() {
   const handleImportJson = useCallback(async (file: File) => {
     try {
       const imported = await importStateFromJsonFile(file);
-      const hydrated = hydrateLoadedState(imported);
+      const hydrated = hydrateLoadedState(imported, { allowEmptyTopics: true });
       setState(hydrated);
       writeStateToStorage(hydrated);
       stateRef.current = hydrated;
@@ -1685,9 +1858,10 @@ export default function App() {
     async (options?: { silentIfUnchanged?: boolean }): Promise<number> => {
       const currentGuideName = stateRef.current.tribunal.uploadedGuideName;
       const isJsonGuide = Boolean(currentGuideName?.toLowerCase().endsWith('.json'));
+      if (!currentGuideName || !isJsonGuide) return 0;
 
       let jsonText: string | null = null;
-      let resolvedFileName = currentGuideName || 'temario_geografia_historia_72_temas.json';
+      const resolvedFileName = currentGuideName;
 
       const masterBlob = await getPdfBlob('master-guide');
       if (
@@ -1879,16 +2053,28 @@ export default function App() {
   const activeSpecialtyLabel =
     SPECIALTIES.find((s) => s.id === state.tribunal.specialty)?.label ?? 'Geografía e Historia';
 
-  if (!state.userName) {
+  const headerUserInfo: WelcomeUserInfo | null = firebaseUser
+    ? {
+        uid: firebaseUser.uid,
+        displayName: firebaseUser.displayName,
+        email: firebaseUser.email,
+        photoURL: firebaseUser.photoURL,
+      }
+    : null;
+
+  if (showInicio) {
     return (
       <WelcomeScreen
-        onSubmitName={(name) =>
-          setState((prev) => ({
-            ...prev,
-            userName: name,
-            activeScreen: 1,
-          }))
-        }
+        authReady={authReady}
+        user={headerUserInfo}
+        isLoggingIn={isLoggingIn}
+        isLoadingWorkspace={isLoadingWorkspace}
+        authError={authError}
+        assignedTopicsCount={state.topics.length}
+        specialtyLabel={activeSpecialtyLabel}
+        onGoogleLogin={() => void handleGoogleLogin()}
+        onLogout={() => void handleLogout()}
+        onEnterWorkspace={() => setShowInicio(false)}
       />
     );
   }
@@ -1914,6 +2100,10 @@ export default function App() {
         specialty={state.tribunal.specialty}
         textSize={activeTextSize}
         viewSize={activeViewSize}
+        currentUser={headerUserInfo}
+        isCloudSyncing={isCloudSyncing}
+        onOpenInicio={() => setShowInicio(true)}
+        onLogout={() => void handleLogout()}
         onSelectScreen={handleSelectScreen}
         onChangeTextSize={(size) =>
           setState((prev) => ({ ...prev, textSize: size }))
@@ -1986,7 +2176,6 @@ export default function App() {
             onOpenTopicWorkspace={handleOpenTopicWorkspace}
             onBackToDiagnostic={() => handleSelectScreen(1)}
             onGoToDashboard={() => handleSelectScreen(3)}
-            onAddCustomTopic={handleAddCustomTopic}
             onApplySynergySelection={handleApplySynergySelection}
           />
         )}
@@ -2002,25 +2191,42 @@ export default function App() {
             onToggleTopicSelection={handleToggleTopicSelection}
             onToggleTopicStudied={handleToggleTopicStudied}
             onOptimizeBlock={handleOptimizeBlock}
+            onGoToDiagnostic={() => handleSelectScreen(1)}
           />
         )}
 
-        {state.activeScreen === 4 && (activeTopic ?? state.topics[0]) && (
-          <ScreenWorkspace
-            topic={activeTopic ?? state.topics[0]}
-            allTopics={state.topics}
-            specialty={state.tribunal.specialty}
-            normativa={state.normativa}
-            uploadedGuideName={state.tribunal.uploadedGuideName}
-            onSelectTopic={(topicId) =>
-              setState((prev) => ({ ...prev, activeTopicId: topicId }))
-            }
-            onUpdateTopic={handleUpdateTopic}
-            onSaveNow={handleSaveNow}
-            onBackToDashboard={() => handleSelectScreen(3)}
-            onGoToBlankSheet={handleStartBlankSheet}
-          />
-        )}
+        {state.activeScreen === 4 &&
+          ((activeTopic ?? state.topics[0]) ? (
+            <ScreenWorkspace
+              topic={activeTopic ?? state.topics[0]}
+              allTopics={state.topics}
+              specialty={state.tribunal.specialty}
+              normativa={state.normativa}
+              onSelectTopic={(topicId) =>
+                setState((prev) => ({ ...prev, activeTopicId: topicId }))
+              }
+              onUpdateTopic={handleUpdateTopic}
+              onSaveNow={handleSaveNow}
+              onBackToDashboard={() => handleSelectScreen(3)}
+              onGoToBlankSheet={handleStartBlankSheet}
+            />
+          ) : (
+            <section className="bg-white rounded-xl border border-slate-200 p-6 text-center space-y-2.5 shadow-xs">
+              <p className="text-sm font-bold text-ink">
+                No hay temas cargados todavía en Espacio Tema.
+              </p>
+              <p className="text-xs text-inkMuted">
+                Ve a 1. Diagnóstico para subir tu temario en JSON y cargar todos los temas.
+              </p>
+              <button
+                type="button"
+                onClick={() => handleSelectScreen(1)}
+                className="px-3 py-1.5 rounded-md bg-slateBlue hover:bg-blue-900 text-white text-xs font-semibold cursor-pointer"
+              >
+                Ir a 1. Diagnóstico
+              </button>
+            </section>
+          ))}
 
         {state.activeScreen === 5 && (
           <ScreenBlankSheet

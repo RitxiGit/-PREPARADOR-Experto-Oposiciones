@@ -314,7 +314,7 @@ function sanitizeNode(sourceNode: Node, targetDoc: Document, insideLi = false): 
   } else if (targetTag === 'h4') {
     cleanEl.className = 'font-sans font-semibold text-[14px] text-[#334155] mt-2 mb-0.5';
   } else if (targetTag === 'blockquote') {
-    cleanEl.className = 'border-l-3 border-slateBlue/40 bg-slateBlueLight/35 pl-3.5 pr-3 py-2 rounded-r-md my-2';
+    cleanEl.className = 'border-l-[3px] border-slate-300 pl-3.5 pr-3 py-1 my-1.5';
   } else if (targetTag === 'ul') {
     cleanEl.className = 'list-disc pl-6 my-1.5 space-y-1';
   } else if (targetTag === 'ol') {
@@ -486,7 +486,7 @@ export const SafeRichTextView: React.FC<{ value: string; className?: string }> =
       return (
         <blockquote
           key={key}
-          className="border-l-[3px] border-slateBlue/45 bg-slateBlueLight/35 pl-3.5 pr-3 py-2 rounded-r-md my-2 text-ink"
+          className="border-l-[3px] border-slate-300 pl-3.5 pr-3 py-1 my-1.5 text-ink"
         >
           {children}
         </blockquote>

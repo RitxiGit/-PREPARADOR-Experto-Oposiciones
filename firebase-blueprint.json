@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "UserWorkspace": {
+      "title": "UserWorkspace",
+      "description": "Configuracion privada, perfil del opositor, normativa activa y estado de simulacion por usuario autenticado.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "UID de Firebase Auth propietario del espacio de trabajo.",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Correo verificado del usuario.",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nombre visible del opositor.",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "URL del avatar de Google.",
+          "maxLength": 1024
+        },
+        "activeScreen": {
+          "type": "integer",
+          "description": "Pestana activa (1 a 5)."
+        },
+        "activeTopicId": {
+          "type": "string",
+          "description": "ID del tema activo en el editor.",
+          "maxLength": 128
+        },
+        "tribunal": {
+          "type": "object",
+          "description": "Parametros del tribunal, especialidad, meta de temas y guia maestra."
+        },
+        "normativa": {
+          "type": "array",
+          "description": "Checklist acotado de normativa foral y estatal aplicable a la especialidad."
+        },
+        "blankSheet": {
+          "type": "object",
+          "description": "Estado del borrador actual en Folio en Blanco."
+        },
+        "textSize": {
+          "type": "string",
+          "enum": ["M", "L", "XL"]
+        },
+        "viewSize": {
+          "type": "string",
+          "enum": ["M", "L", "XL"]
+        },
+        "reviewSessionsCount": {
+          "type": "integer"
+        },
+        "streakDays": {
+          "type": "integer"
+        },
+        "completedReviewMilestones": {
+          "type": "object"
+        },
+        "dismissedMilestones": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "email",
+        "displayName",
+        "activeScreen",
+        "activeTopicId",
+        "tribunal",
+        "normativa",
+        "blankSheet",
+        "textSize",
+        "viewSize",
+        "reviewSessionsCount",
+        "streakDays",
+        "completedReviewMilestones",
+        "dismissedMilestones",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserTopic": {
+      "title": "UserTopic",
+      "description": "Tema individual asignado al usuario en su temario personal con las 4 cajas, estado y versiones.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "number": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "block": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ready", "drafting", "pending"]
+        },
+        "selected": {
+          "type": "boolean"
+        },
+        "isNavarraSpecific": {
+          "type": "boolean"
+        },
+        "tanda": {
+          "type": "integer",
+          "enum": [1, 2, 3, 4]
+        },
+        "normativaCode": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "aulaApplication": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "tribunalTip": {
+          "type": "string",
+          "maxLength": 4000
+        },
+        "intro": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "body": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "conclusion": {
+          "type": "string",
+          "maxLength": 40000
+        },
+        "synergyWith": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "synergyLabel": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "jsonContent": {
+          "type": "string",
+          "maxLength": 120000
+        },
+        "versions": {
+          "type": "array"
+        },
+        "mnemonics": {
+          "type": "array"
+        },
+        "sources": {
+          "type": "array"
+        },
+        "lastModified": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "lastStudiedDaysAgo": {
+          "type": "integer"
+        },
+        "nextReviewStage": {
+          "type": "string",
+          "enum": ["R1", "R2", "R3", "R4"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "number",
+        "title",
+        "block",
+        "status",
+        "selected",
+        "isNavarraSpecific",
+        "tanda",
+        "normativaCode",
+        "aulaApplication",
+        "tribunalTip",
+        "intro",
+        "body",
+        "conclusion",
+        "lastModified",
+        "lastStudiedDaysAgo",
+        "nextReviewStage",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserWorkspace"
+      },
+      "description": "Documento maestro privado del usuario con su configuracion, checklist normativo y sesion de repaso."
+    },
+    "/users/{userId}/topics/{topicId}": {
+      "schema": {
+        "$ref": "#/entities/UserTopic"
+      },
+      "description": "Subcoleccion privada con los temas asignados al usuario (temario de hasta 72+ temas)."
+    }
+  }
+}

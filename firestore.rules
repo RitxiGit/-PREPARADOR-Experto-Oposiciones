@@ -1,0 +1,331 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny catch-all safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidTribunalMap(t) {
+      return t is map &&
+        t.keys().hasAll(['specialty', 'totalTopics', 'ballsDrawn', 'targetTopics']) &&
+        t.keys().hasOnly([
+          'specialty',
+          'totalTopics',
+          'ballsDrawn',
+          'targetTopics',
+          'daysUntilExam',
+          'weeklyStudyHours',
+          'examTargetDate',
+          'uploadedGuideName',
+          'uploadedGuideSize',
+          'extractedEpigraphs',
+          'extractedTopicsCount'
+        ]) &&
+        t.specialty == 'geografia-historia' &&
+        t.totalTopics is int && t.totalTopics >= 1 && t.totalTopics <= 200 &&
+        t.ballsDrawn in [3, 4, 5] &&
+        t.targetTopics is int && t.targetTopics >= 1 && t.targetTopics <= 200 &&
+        (!('daysUntilExam' in t) || (t.daysUntilExam is int && t.daysUntilExam >= 7 && t.daysUntilExam <= 1095)) &&
+        (!('weeklyStudyHours' in t) || (t.weeklyStudyHours is int && t.weeklyStudyHours >= 1 && t.weeklyStudyHours <= 80)) &&
+        (!('examTargetDate' in t) || t.examTargetDate == null || (t.examTargetDate is string && t.examTargetDate.size() <= 32)) &&
+        (!('uploadedGuideName' in t) || t.uploadedGuideName == null || (t.uploadedGuideName is string && t.uploadedGuideName.size() <= 300)) &&
+        (!('uploadedGuideSize' in t) || t.uploadedGuideSize == null || (t.uploadedGuideSize is string && t.uploadedGuideSize.size() <= 40)) &&
+        (!('extractedEpigraphs' in t) || (t.extractedEpigraphs is list && t.extractedEpigraphs.size() <= 50 && (t.extractedEpigraphs.size() == 0 || t.extractedEpigraphs[0] is string))) &&
+        (!('extractedTopicsCount' in t) || t.extractedTopicsCount == null || (t.extractedTopicsCount is int && t.extractedTopicsCount >= 0 && t.extractedTopicsCount <= 250));
+    }
+
+    function isValidBlankSheetMap(b) {
+      return b is map &&
+        b.keys().hasAll(['topicId', 'titleText', 'recallText', 'remainingSeconds', 'initialSeconds', 'isRunning', 'isComparing']) &&
+        b.keys().hasOnly(['topicId', 'titleText', 'recallText', 'editorFontSize', 'remainingSeconds', 'initialSeconds', 'isRunning', 'isComparing']) &&
+        b.topicId is string && b.topicId.size() >= 1 && b.topicId.size() <= 128 &&
+        b.titleText is string && b.titleText.size() <= 400 &&
+        b.recallText is string && b.recallText.size() <= 120000 &&
+        b.remainingSeconds is int && b.remainingSeconds >= 0 && b.remainingSeconds <= 14400 &&
+        b.initialSeconds is int && b.initialSeconds >= 60 && b.initialSeconds <= 14400 &&
+        b.isRunning is bool &&
+        b.isComparing is bool &&
+        (!('editorFontSize' in b) || b.editorFontSize in ['16px', '18px', '21px', '24px']);
+    }
+
+    function isValidUserWorkspace(data, userId) {
+      return data.keys().hasAll([
+          'uid',
+          'email',
+          'displayName',
+          'activeScreen',
+          'activeTopicId',
+          'tribunal',
+          'normativa',
+          'blankSheet',
+          'textSize',
+          'viewSize',
+          'reviewSessionsCount',
+          'streakDays',
+          'completedReviewMilestones',
+          'dismissedMilestones',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'activeScreen',
+          'activeTopicId',
+          'tribunal',
+          'normativa',
+          'blankSheet',
+          'textSize',
+          'viewSize',
+          'reviewSessionsCount',
+          'streakDays',
+          'completedReviewMilestones',
+          'dismissedMilestones',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid == userId && data.uid == request.auth.uid &&
+        data.email is string && data.email.size() <= 320 &&
+        data.displayName is string && data.displayName.size() <= 120 &&
+        (!('photoURL' in data) || data.photoURL == null || (data.photoURL is string && data.photoURL.size() <= 1024)) &&
+        data.activeScreen is int && data.activeScreen >= 1 && data.activeScreen <= 5 &&
+        data.activeTopicId is string && data.activeTopicId.size() >= 1 && data.activeTopicId.size() <= 128 &&
+        isValidTribunalMap(data.tribunal) &&
+        data.normativa is list && data.normativa.size() <= 35 && (data.normativa.size() == 0 || data.normativa[0] is map) &&
+        isValidBlankSheetMap(data.blankSheet) &&
+        data.textSize in ['M', 'L', 'XL'] &&
+        data.viewSize in ['M', 'L', 'XL'] &&
+        data.reviewSessionsCount is int && data.reviewSessionsCount >= 0 && data.reviewSessionsCount <= 100000 &&
+        data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 10000 &&
+        data.completedReviewMilestones is map && data.completedReviewMilestones.size() <= 300 &&
+        data.dismissedMilestones is list && data.dismissedMilestones.size() <= 50 && (data.dismissedMilestones.size() == 0 || data.dismissedMilestones[0] is string) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserTopic(data, userId, topicId) {
+      return data.keys().hasAll([
+          'id',
+          'ownerId',
+          'number',
+          'title',
+          'block',
+          'status',
+          'selected',
+          'isNavarraSpecific',
+          'tanda',
+          'normativaCode',
+          'aulaApplication',
+          'tribunalTip',
+          'intro',
+          'body',
+          'conclusion',
+          'lastModified',
+          'lastStudiedDaysAgo',
+          'nextReviewStage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'ownerId',
+          'number',
+          'title',
+          'block',
+          'status',
+          'selected',
+          'isNavarraSpecific',
+          'tanda',
+          'normativaCode',
+          'aulaApplication',
+          'tribunalTip',
+          'intro',
+          'body',
+          'conclusion',
+          'synergyWith',
+          'synergyLabel',
+          'jsonContent',
+          'editorFontSize',
+          'pdfStartPage',
+          'pdfBookmark',
+          'versions',
+          'mnemonics',
+          'sources',
+          'lastModified',
+          'lastStudiedDaysAgo',
+          'nextReviewStage',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        isValidId(data.id) && data.id == topicId &&
+        data.ownerId is string && data.ownerId.size() >= 1 && data.ownerId.size() <= 128 &&
+        data.ownerId == userId && data.ownerId == request.auth.uid &&
+        data.number is string && data.number.size() >= 1 && data.number.size() <= 12 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 400 &&
+        data.block is string && data.block.size() <= 120 &&
+        data.status in ['ready', 'drafting', 'pending'] &&
+        data.selected is bool &&
+        data.isNavarraSpecific is bool &&
+        data.tanda in [1, 2, 3, 4] &&
+        data.normativaCode is string && data.normativaCode.size() <= 200 &&
+        data.aulaApplication is string && data.aulaApplication.size() <= 4000 &&
+        data.tribunalTip is string && data.tribunalTip.size() <= 4000 &&
+        data.intro is string && data.intro.size() <= 40000 &&
+        data.body is string && data.body.size() <= 120000 &&
+        data.conclusion is string && data.conclusion.size() <= 40000 &&
+        (!('synergyWith' in data) || data.synergyWith == null || (data.synergyWith is string && data.synergyWith.size() <= 200)) &&
+        (!('synergyLabel' in data) || data.synergyLabel == null || (data.synergyLabel is string && data.synergyLabel.size() <= 100)) &&
+        (!('jsonContent' in data) || data.jsonContent == null || (data.jsonContent is string && data.jsonContent.size() <= 120000)) &&
+        (!('editorFontSize' in data) || data.editorFontSize in ['16px', '18px', '21px', '24px']) &&
+        (!('pdfStartPage' in data) || data.pdfStartPage == null || (data.pdfStartPage is int && data.pdfStartPage >= 1 && data.pdfStartPage <= 5000)) &&
+        (!('pdfBookmark' in data) || data.pdfBookmark == null || (data.pdfBookmark is string && data.pdfBookmark.size() <= 200)) &&
+        (!('versions' in data) || (data.versions is list && data.versions.size() <= 5 && (data.versions.size() == 0 || data.versions[0] is map))) &&
+        (!('mnemonics' in data) || (data.mnemonics is list && data.mnemonics.size() <= 30 && (data.mnemonics.size() == 0 || data.mnemonics[0] is map))) &&
+        (!('sources' in data) || (data.sources is list && data.sources.size() <= 20 && (data.sources.size() == 0 || data.sources[0] is map))) &&
+        data.lastModified is string && data.lastModified.size() <= 80 &&
+        data.lastStudiedDaysAgo is int && data.lastStudiedDaysAgo >= 0 && data.lastStudiedDaysAgo <= 3650 &&
+        data.nextReviewStage in ['R1', 'R2', 'R3', 'R4'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserWorkspace(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().email == existing().email &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'photoURL',
+          'activeScreen',
+          'activeTopicId',
+          'tribunal',
+          'normativa',
+          'blankSheet',
+          'textSize',
+          'viewSize',
+          'reviewSessionsCount',
+          'streakDays',
+          'completedReviewMilestones',
+          'dismissedMilestones',
+          'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      match /topics/{topicId} {
+        allow get: if isValidId(userId) && isValidId(topicId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(topicId) &&
+          isOwner(userId) &&
+          isValidUserTopic(incoming(), userId, topicId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(topicId) &&
+          isOwner(userId) &&
+          isValidUserTopic(incoming(), userId, topicId) &&
+          get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid &&
+          incoming().id == existing().id &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'selected',
+              'tanda',
+              'status',
+              'lastStudiedDaysAgo',
+              'lastModified',
+              'nextReviewStage',
+              'updatedAt'
+            ]) ||
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'number',
+              'title',
+              'block',
+              'status',
+              'selected',
+              'isNavarraSpecific',
+              'tanda',
+              'normativaCode',
+              'aulaApplication',
+              'tribunalTip',
+              'intro',
+              'body',
+              'conclusion',
+              'synergyWith',
+              'synergyLabel',
+              'jsonContent',
+              'editorFontSize',
+              'pdfStartPage',
+              'pdfBookmark',
+              'versions',
+              'mnemonics',
+              'sources',
+              'lastModified',
+              'lastStudiedDaysAgo',
+              'nextReviewStage',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(topicId) &&
+          isOwner(userId) &&
+          exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+  }
+}

@@ -4,7 +4,12 @@ import { safePostApiJson } from './pdfSummarize';
 import { computeSweetSpot } from './probability';
 import { buildRecommendedSynergySelection, getTopicSynergyInfo } from './synergyEngine';
 import { formatExactTimestamp } from './versionHistory';
-import { cleanTopicContentArtifacts, ensureLegislativeIntro, reorderIntroReusableFirst } from './topicHelpers';
+import {
+  cleanTopicContentArtifacts,
+  deduplicateTopicBoxes,
+  ensureLegislativeIntro,
+  reorderIntroReusableFirst,
+} from './topicHelpers';
 
 export interface ExtractedSyllabusTopic {
   number: string;
@@ -732,6 +737,70 @@ function distributeEsquemaIntoThreeBoxes(rawEsquema: unknown[]): {
   };
 }
 
+function splitCombinedBoxesFromText(rawText: string): {
+  matched: boolean;
+  intro: string;
+  body: string;
+  conclusion: string;
+} {
+  const text = String(rawText ?? '').replace(/\r\n/g, '\n').trim();
+  if (!text) return { matched: false, intro: '', body: '', conclusion: '' };
+
+  const lines = text.split('\n');
+  let sectionCount = 0;
+  let current: 'intro' | 'body' | 'conclusion' | null = null;
+  const introLines: string[] = [];
+  const bodyLines: string[] = [];
+  const concLines: string[] = [];
+
+  for (const line of lines) {
+    const plain = line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    if (
+      /^(?:===?\s*)?(?:CAJA\s*1\b|(?:\d+\.\s*)?(?:INTRODUCCI[OÓ]N|MARCO\s+EPISTEMOL[OÓ]GICO\s+Y\s+CURRICULAR))/i.test(
+        plain
+      )
+    ) {
+      current = 'intro';
+      sectionCount += 1;
+      continue;
+    }
+    if (
+      /^(?:===?\s*)?(?:CAJA\s*2\b|(?:\d+\.\s*)?(?:DESARROLLO(?:\s+CIENT[IÍ]FICO)?|N[UÚ]CLEO\s+CIENT[IÍ]FICO))/i.test(
+        plain
+      )
+    ) {
+      current = 'body';
+      sectionCount += 1;
+      continue;
+    }
+    if (
+      /^(?:===?\s*)?(?:CAJA\s*3\b|(?:\d+\.\s*)?(?:CONCLUSI[OÓ]N|TRASPOSICI[OÓ]N\s+DID[AÁ]CTICA))/i.test(
+        plain
+      )
+    ) {
+      current = 'conclusion';
+      sectionCount += 1;
+      continue;
+    }
+
+    if (current === 'intro') introLines.push(line);
+    else if (current === 'body') bodyLines.push(line);
+    else if (current === 'conclusion') concLines.push(line);
+    else bodyLines.push(line);
+  }
+
+  if (sectionCount < 2) {
+    return { matched: false, intro: '', body: '', conclusion: '' };
+  }
+
+  return {
+    matched: true,
+    intro: introLines.join('\n').trim(),
+    body: bodyLines.join('\n').trim(),
+    conclusion: concLines.join('\n').trim(),
+  };
+}
+
 export function parseTopicsJsonFile(
   rawText: string,
   fileName: string,
@@ -790,13 +859,22 @@ export function parseTopicsJsonFile(
       if (hasEsquemaField) {
         const distributed = distributeEsquemaIntoThreeBoxes(obj.esquema as unknown[]);
         if (distributed.hasContent) {
-          body = cleanTopicContentArtifacts(distributed.bodyHtml);
+          const deduped = deduplicateTopicBoxes({
+            intro: cleanTopicContentArtifacts(distributed.introHtml),
+            body: cleanTopicContentArtifacts(distributed.bodyHtml),
+            conclusion: cleanTopicContentArtifacts(distributed.conclusionHtml),
+          });
+          body = deduped.body;
           intro = ensureLegislativeIntro(
-            reorderIntroReusableFirst(cleanTopicContentArtifacts(distributed.introHtml)),
+            reorderIntroReusableFirst(deduped.intro),
             { number: num, title, block, hasBodyContent: Boolean(body.trim()) }
           );
-          conclusion = cleanTopicContentArtifacts(distributed.conclusionHtml);
-          status = 'ready';
+          conclusion = deduped.conclusion;
+          const postDedup = deduplicateTopicBoxes({ intro, body, conclusion });
+          intro = postDedup.intro;
+          body = postDedup.body;
+          conclusion = postDedup.conclusion;
+          status = intro || body || conclusion ? 'ready' : 'pending';
           jsonContent = body || undefined;
         } else {
           // Tema con esquema vacío []: mantener título sin inventar contenido
@@ -807,26 +885,52 @@ export function parseTopicsJsonFile(
           jsonContent = undefined;
         }
       } else {
-        const caja1 = cleanTopicContentArtifacts(
-          String(obj.caja1 ?? obj.intro ?? obj.introduccion ?? '').trim()
-        );
-        const caja2 = cleanTopicContentArtifacts(
-          String(obj.caja2 ?? obj.body ?? obj.desarrollo ?? obj.content ?? obj.contenido ?? '').trim()
-        );
-        const caja3 = cleanTopicContentArtifacts(
-          String(obj.caja3 ?? obj.conclusion ?? obj.cierre ?? '').trim()
-        );
+        let rawCaja1 = String(obj.caja1 ?? obj.intro ?? obj.introduccion ?? '').trim();
+        let rawCaja2 = String(
+          obj.caja2 ?? obj.body ?? obj.desarrollo ?? obj.content ?? obj.contenido ?? ''
+        ).trim();
+        let rawCaja3 = String(obj.caja3 ?? obj.conclusion ?? obj.cierre ?? '').trim();
 
-        body = caja2;
-        intro = ensureLegislativeIntro(reorderIntroReusableFirst(caja1), {
+        const normStr = (s: string) => s.replace(/\s+/g, ' ').trim().toLowerCase();
+        const blobToSplit =
+          rawCaja2 &&
+          ((!rawCaja1 && !rawCaja3) ||
+            normStr(rawCaja1) === normStr(rawCaja2) ||
+            normStr(rawCaja3) === normStr(rawCaja2))
+            ? rawCaja2
+            : rawCaja1 && (!rawCaja2 && !rawCaja3)
+              ? rawCaja1
+              : '';
+
+        if (blobToSplit) {
+          const splitRes = splitCombinedBoxesFromText(blobToSplit);
+          if (splitRes.matched) {
+            rawCaja1 = splitRes.intro;
+            rawCaja2 = splitRes.body;
+            rawCaja3 = splitRes.conclusion;
+          }
+        }
+
+        const deduped = deduplicateTopicBoxes({
+          intro: cleanTopicContentArtifacts(rawCaja1),
+          body: cleanTopicContentArtifacts(rawCaja2),
+          conclusion: cleanTopicContentArtifacts(rawCaja3),
+        });
+
+        body = deduped.body;
+        intro = ensureLegislativeIntro(reorderIntroReusableFirst(deduped.intro), {
           number: num,
           title,
           block,
-          hasBodyContent: Boolean(caja2.trim()),
+          hasBodyContent: Boolean(deduped.body.trim() || deduped.conclusion.trim()),
         });
-        conclusion = caja3;
-        status = (caja1 || caja2 || caja3) ? 'ready' : 'pending';
-        jsonContent = caja2 || undefined;
+        conclusion = deduped.conclusion;
+        const postDedup = deduplicateTopicBoxes({ intro, body, conclusion });
+        intro = postDedup.intro;
+        body = postDedup.body;
+        conclusion = postDedup.conclusion;
+        status = intro || body || conclusion ? 'ready' : 'pending';
+        jsonContent = body || undefined;
       }
 
       const rawMnemonics = Array.isArray(obj.mnemonics)
@@ -850,7 +954,7 @@ export function parseTopicsJsonFile(
       }
 
       const versions =
-        status === 'pending' && hasEsquemaField
+        status === 'pending'
           ? []
           : [
               {

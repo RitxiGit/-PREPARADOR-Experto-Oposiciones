@@ -12,7 +12,96 @@ export const SPECIALTIES: SpecialtyOption[] = [
   },
 ];
 
-export const INITIAL_NORMATIVA: NormativaItem[] = [];
+export const INITIAL_NORMATIVA: NormativaItem[] = [
+  {
+    id: 'lomloe-3-2020',
+    code: 'LO 3/2020 (LOMLOE)',
+    title: 'LOMLOE (LO 3/2020)',
+    description: 'Ley Orgánica marco estatal que modifica la LOE (2/2006) e impulsa el enfoque competencial y los ODS.',
+    quote: 'La enseñanza de Secundaria y Bachillerato se articula en torno a competencias clave, perfiles de salida y Situaciones de Aprendizaje.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'rd-217-243-2022',
+    code: 'RD 217/2022 y RD 243/2022',
+    title: 'RD 217/2022 y RD 243/2022',
+    description: 'Reales Decretos estatales de ordenación y enseñanzas mínimas de ESO y Bachillerato.',
+    quote: 'Fijan las competencias específicas y saberes básicos comunes de Geografía e Historia, Geografía, Historia de España e Historia del Arte.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'df-71-2022',
+    code: 'DF 71/2022 (BON)',
+    title: 'Decreto Foral 71/2022 · Currículo ESO',
+    description: 'Currículo de Educación Secundaria Obligatoria en Navarra con concreción foral en Geografía e Historia.',
+    quote: 'Concreta los saberes básicos de Geografía e Historia (1.º-4.º ESO) integrando el patrimonio, territorio e historia de Navarra.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'df-72-2022',
+    code: 'DF 72/2022 (BON)',
+    title: 'Decreto Foral 72/2022 · Currículo Bachillerato',
+    description: 'Currículo de Bachillerato en la Comunidad Foral de Navarra (Geografía, H.ª de España, H.ª Contemporánea, H.ª del Arte).',
+    quote: 'Regula las materias de modalidad e itinerario humanístico-social en Bachillerato adaptadas a la realidad histórica y territorial navarra.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'of-64-67-2022',
+    code: 'OF 64/2022 y OF 67/2022',
+    title: 'Órdenes Forales 64/2022 y 67/2022',
+    description: 'Implantación y distribución horaria de ESO y Bachillerato en centros de Navarra.',
+    quote: 'Establecen la organización académica, optatividad y carga lectiva semanal de las materias del departamento en Navarra.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'of-53-45-2023',
+    code: 'OF 53/2023 y OF 45/2023',
+    title: 'Órdenes Forales 53/2023 y 45/2023',
+    description: 'Evaluación competencial, promoción y titulación en ESO (OF 53/2023) y Bachillerato (OF 45/2023) en Navarra.',
+    quote: 'Regulan la evaluación continua, formativa y criterial, así como los criterios objetivos de promoción y titulación en la CFN.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'of-69-2023',
+    code: 'OF 69/2023 (Inclusión/DUA)',
+    title: 'Orden Foral 69/2023 · Inclusión y DUA',
+    description: 'Atención a la diversidad e inclusión educativa en Navarra bajo Diseño Universal para el Aprendizaje (deroga OF 93/2008).',
+    quote: 'Garantiza medidas multinivel y accesibilidad DUA en el diseño de Situaciones de Aprendizaje y pruebas competenciales.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+  {
+    id: 'lorafna-13-1982',
+    code: 'LO 13/1982 (LORAFNA)',
+    title: 'LORAFNA (LO 13/1982)',
+    description: 'Reintegración y Amejoramiento del Régimen Foral de Navarra, clave en temas institucionales e historia foral.',
+    quote: 'Articula las competencias históricas y educativas propias de la Comunidad Foral dentro del marco constitucional.',
+    verified: false,
+    isUploaded: false,
+    specialtyScope: 'geografia-historia',
+    activeBySpecialty: { 'geografia-historia': false },
+  },
+];
 
 const TOPIC_01_INTRO = `De acuerdo con la LOMLOE (Ley Orgánica 3/2020), el Real Decreto 217/2022 (ESO) y el Real Decreto 243/2022 (Bachillerato), concretados en la Comunidad Foral de Navarra mediante el Decreto Foral 67/2022 y el Decreto Foral 68/2022, que establecen el currículo en la Educación Secundaria Obligatoria y en el Bachillerato, este tema contribuye al desarrollo de Geografía e Historia en 1.º y 3.º de ESO y Geografía en 2.º de Bachillerato, articulando los saberes básicos de alfabetización espacial, las competencias específicas vinculadas a la interpretación crítica del territorio y los Objetivos de Desarrollo Sostenible (ODS 4, ODS 9 y ODS 11).
 
@@ -784,3 +873,38 @@ export function createInitialAppState(
   };
 }
 
+export function createEmptyUserAppState(userName?: string | null): AppState {
+  return {
+    userName: userName?.trim() || 'Opositor',
+    dismissedMilestones: [],
+    activeScreen: 1,
+    activeTopicId: '',
+    tribunal: {
+      specialty: 'geografia-historia',
+      totalTopics: 72,
+      ballsDrawn: 5,
+      targetTopics: 28,
+      daysUntilExam: 180,
+      weeklyStudyHours: 20,
+      uploadedGuideName: null,
+      uploadedGuideSize: null,
+      extractedEpigraphs: [],
+    },
+    normativa: INITIAL_NORMATIVA,
+    topics: [],
+    reviewSessionsCount: 0,
+    streakDays: 0,
+    completedReviewMilestones: {},
+    blankSheet: {
+      topicId: '',
+      titleText: '',
+      recallText: '',
+      remainingSeconds: 30 * 60,
+      initialSeconds: 30 * 60,
+      isRunning: false,
+      isComparing: false,
+    },
+    textSize: 'M',
+    viewSize: 'L',
+  };
+}

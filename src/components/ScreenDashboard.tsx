@@ -3,6 +3,9 @@ import {
   ArrowRight,
   Check,
   ChevronDown,
+  ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Clock,
   Download,
   FileDown,
@@ -32,6 +35,7 @@ interface ScreenDashboardProps {
   onToggleTopicSelection: (topicId: string) => void;
   onToggleTopicStudied: (topicId: string) => void;
   onOptimizeBlock: (blockName: string) => void;
+  onGoToDiagnostic?: () => void;
 }
 
 export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
@@ -44,11 +48,14 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
   onToggleTopicSelection,
   onToggleTopicStudied,
   onOptimizeBlock,
+  onGoToDiagnostic,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | TopicStatus>('all');
   const [selectionScope, setSelectionScope] = useState<'selected' | 'all'>('all');
   const [viewMode, setViewMode] = useState<'blocks' | 'grid'>('grid');
+  const [defaultCardsExpanded, setDefaultCardsExpanded] = useState(false);
+  const [cardExpandOverrides, setCardExpandOverrides] = useState<Record<string, boolean>>({});
 
   const [blockNotice, setBlockNotice] = useState<string | null>(null);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
@@ -164,11 +171,32 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     }
   };
 
+  const isCardExpanded = (topicId: string) =>
+    cardExpandOverrides[topicId] ?? defaultCardsExpanded;
+
+  const allFilteredExpanded =
+    filteredTopics.length > 0 && filteredTopics.every((t) => isCardExpanded(t.id));
+
+  const handleToggleAllCards = () => {
+    setDefaultCardsExpanded(!allFilteredExpanded);
+    setCardExpandOverrides({});
+    setOpenExportCardId(null);
+  };
+
+  const handleToggleSingleCard = (topicId: string) => {
+    const nextOpen = !isCardExpanded(topicId);
+    setCardExpandOverrides((prev) => ({ ...prev, [topicId]: nextOpen }));
+    if (!nextOpen && openExportCardId === topicId) {
+      setOpenExportCardId(null);
+    }
+  };
+
   const renderTopicCard = (topic: TopicItem) => {
     const isReady = topic.status === 'ready';
     const isDrafting = topic.status === 'drafting';
-    const syn = getTopicSynergyInfo(topic, topics);
-    const briefSummary = getTopicBriefSummary(topic, syn);
+    const isExpanded = isCardExpanded(topic.id);
+    const syn = isExpanded ? getTopicSynergyInfo(topic, topics) : undefined;
+    const briefSummary = isExpanded ? getTopicBriefSummary(topic, syn) : '';
 
     const statusText = isReady
       ? 'Completado'
@@ -187,15 +215,17 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
     return (
       <div
         key={topic.id}
-        className={`rounded-xl p-2.5 sm:p-3 transition-all bg-paper flex flex-col justify-between ${
+        className={`rounded-lg transition-all bg-paper flex flex-col justify-between ${
+          isExpanded ? 'p-2.5 sm:p-3' : 'p-2'
+        } ${
           topic.selected
             ? 'border border-slateBlue/35 bg-white shadow-2xs'
             : 'border border-dashed border-slate-300 opacity-85'
         }`}
       >
         <div>
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5 min-w-0">
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-center gap-1 min-w-0">
               <label
                 className="inline-flex items-center cursor-pointer select-none shrink-0"
                 title={
@@ -223,7 +253,7 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1 shrink-0">
               <span className={`text-[10px] whitespace-nowrap ${statusTextColor}`}>
                 {statusText}
               </span>
@@ -241,13 +271,27 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
                     ? 'Estudiado / Completado (clic para desmarcar)'
                     : 'Marcar como estudiado / completado (✓)'
                 }
-                className={`w-6 h-6 rounded-md border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                className={`w-5 h-5 rounded border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
                   isReady
                     ? 'bg-salvia text-white border-salvia hover:bg-emerald-800'
                     : 'bg-white text-slate-400 border-slate-200 hover:border-salvia/60 hover:text-salvia'
                 }`}
               >
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                <Check className="w-3 h-3 stroke-[2.5]" />
+              </button>
+              <button
+                type="button"
+                onClick={() => handleToggleSingleCard(topic.id)}
+                aria-expanded={isExpanded}
+                title={isExpanded ? 'Recoger tarjeta' : 'Abrir detalle y descarga'}
+                aria-label={isExpanded ? `Recoger Tema ${topic.number}` : `Abrir detalle del Tema ${topic.number}`}
+                className="w-5 h-5 rounded border border-slate-200 bg-white hover:bg-slate-100 text-inkMuted hover:text-ink flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              >
+                {isExpanded ? (
+                  <ChevronUp className="w-3 h-3" />
+                ) : (
+                  <ChevronDown className="w-3 h-3" />
+                )}
               </button>
             </div>
           </div>
@@ -255,143 +299,144 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
           <button
             type="button"
             onClick={() => onOpenTopic(topic.id)}
-            className="text-left w-full group mt-1.5 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
+            className="text-left w-full group mt-1 focus-visible:outline-2 focus-visible:outline-slateBlue rounded cursor-pointer"
           >
-            <h3 className="text-xs font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug line-clamp-2">
+            <h3 className="text-[11.5px] font-bold text-ink group-hover:text-slateBlue transition-colors leading-snug line-clamp-2">
               {topic.title}
             </h3>
           </button>
 
-          <p className="text-[11px] text-inkMuted mt-1 leading-snug line-clamp-2">
-            {briefSummary}
-          </p>
+          {isExpanded && (
+            <p className="text-[11px] text-inkMuted mt-1 leading-snug line-clamp-2">
+              {briefSummary}
+            </p>
+          )}
         </div>
 
-        <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px] w-full">
-          <div className="relative">
+        {isExpanded && (
+          <div className="mt-2 pt-1.5 border-t border-slate-200/80 flex items-center justify-between gap-2 text-[11px] w-full">
+            <div className="relative">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setOpenExportCardId((curr) => (curr === topic.id ? null : topic.id));
+                }}
+                aria-expanded={isExportMenuOpen}
+                aria-haspopup="menu"
+                title="Descargar en PDF o Word"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-2 py-1 rounded border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3 h-3 text-slateBlue shrink-0" />
+                <span>{exportingDocxId === topic.id ? '...' : 'Descargar'}</span>
+                <ChevronDown className="w-2.5 h-2.5 text-inkMuted shrink-0" />
+              </button>
+
+              {isExportMenuOpen && (
+                <div
+                  role="menu"
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute left-0 bottom-full mb-1.5 w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenExportCardId(null);
+                      setPreviewTopicId(topic.id);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                    <span>PDF completo</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setOpenExportCardId(null);
+                      void handleCardExportDocx(topic);
+                    }}
+                    className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Word (.docx)</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpenExportCardId((curr) => (curr === topic.id ? null : topic.id));
-              }}
-              aria-expanded={isExportMenuOpen}
-              aria-haspopup="menu"
-              title="Descargar en PDF o Word"
-              className="inline-flex items-center gap-1 text-[10px] font-semibold text-ink bg-white hover:bg-paperDark px-2 py-1 rounded border border-slate-200 transition-colors whitespace-nowrap cursor-pointer"
+              onClick={() => onOpenTopic(topic.id)}
+              className="font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Download className="w-3 h-3 text-slateBlue shrink-0" />
-              <span>{exportingDocxId === topic.id ? '...' : 'Descargar'}</span>
-              <ChevronDown className="w-2.5 h-2.5 text-inkMuted shrink-0" />
+              <span>{isReady ? 'Abrir editor' : 'Continuar'}</span>
+              <ArrowRight className="w-3 h-3" />
             </button>
-
-            {isExportMenuOpen && (
-              <div
-                role="menu"
-                onClick={(e) => e.stopPropagation()}
-                className="absolute left-0 bottom-full mb-1.5 w-40 bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-30"
-              >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpenExportCardId(null);
-                    setPreviewTopicId(topic.id);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
-                >
-                  <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
-                  <span>PDF completo</span>
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setOpenExportCardId(null);
-                    void handleCardExportDocx(topic);
-                  }}
-                  className="w-full px-3 py-1.5 text-left text-[11px] font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
-                >
-                  <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span>Word (.docx)</span>
-                </button>
-              </div>
-            )}
           </div>
-
-          <button
-            type="button"
-            onClick={() => onOpenTopic(topic.id)}
-            className="font-semibold text-slateBlue hover:underline flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <span>{isReady ? 'Abrir editor' : 'Continuar'}</span>
-            <ArrowRight className="w-3 h-3" />
-          </button>
-        </div>
+        )}
       </div>
     );
   };
 
   return (
     <>
-      <section className="no-print space-y-4">
-        {/* Banner Prioritario: Reto de Folio en Blanco */}
+      <section className="no-print space-y-2.5">
+        {/* Banner Discreto Prioritario: Reto de Folio en Blanco */}
         {priorityTopic && (
-          <div className="bg-gradient-to-r from-slateBlue to-blue-950 text-white rounded-xl p-4 sm:p-5 shadow-md">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1.5">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-amberAlert text-white uppercase tracking-wider">
-                    Prioridad Hoy · Repaso {priorityTopic.nextReviewStage}
-                  </span>
-                  <span className="text-xs text-slate-300">
-                    Hace {priorityTopic.lastStudiedDaysAgo} días del último estudio
-                  </span>
-                </div>
-                <h1 className="text-base font-bold tracking-tight">
-                  Reto Activo: Folio en Blanco sobre &ldquo;Tema {priorityTopic.number} -{' '}
-                  {priorityTopic.title}&rdquo;
-                </h1>
-                <p className="text-xs text-slate-300 max-w-xl leading-relaxed">
-                  Comprueba cuánta estructura eres capaz de evocar sin mirar apuntes durante 30 minutos. Métrica clave de consolidación.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onStartBlankSheet(priorityTopic.id)}
-                className="whitespace-nowrap shrink-0 px-4 py-2.5 bg-amberAlert hover:bg-amber-600 text-white rounded-lg text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer"
-              >
-                <Clock className="w-4 h-4 shrink-0" />
-                <span>Iniciar Reto Cronometrado</span>
-              </button>
+          <div className="bg-slateBlueLight/60 border border-slateBlue/25 text-ink rounded-lg px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-wrap">
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-bold bg-amberAlert text-white uppercase tracking-wider shrink-0">
+                Prioridad · Repaso {priorityTopic.nextReviewStage}
+              </span>
+              <span className="text-[11px] font-semibold text-ink truncate">
+                Reto Folio en Blanco: &ldquo;Tema {priorityTopic.number} · {priorityTopic.title}&rdquo;
+              </span>
+              <span className="text-[10.5px] text-inkMuted whitespace-nowrap">
+                (hace {priorityTopic.lastStudiedDaysAgo}d)
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => onStartBlankSheet(priorityTopic.id)}
+              title="Comprueba cuánta estructura eres capaz de evocar sin mirar apuntes durante 30 minutos"
+              className="h-7 whitespace-nowrap shrink-0 px-2.5 bg-amberAlert hover:bg-amber-600 text-white rounded-md text-[11px] font-bold inline-flex items-center justify-center gap-1.5 shadow-2xs transition-colors cursor-pointer"
+            >
+              <Clock className="w-3 h-3 shrink-0" />
+              <span>Reto 30 min</span>
+            </button>
           </div>
         )}
 
-        {/* 4 Tarjetas de Contadores Clave */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
-              Temas Elegidos
-            </span>
-            <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-2xl font-black text-ink">{selectedTopics.length}</span>
-              <span className="text-xs text-inkMuted">/ {tribunal.totalTopics}</span>
+        {/* 4 Tarjetas de Contadores Clave (compactas) */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Temas Elegidos
+              </span>
+              <span className="text-[10px] text-salvia font-semibold block leading-tight">
+                Meta: {tribunal.targetTopics}
+              </span>
             </div>
-            <p className="text-[11px] text-salvia font-semibold mt-1">
-              Meta fijada: {tribunal.targetTopics} temas
-            </p>
+            <div className="flex items-baseline gap-0.5 font-mono tabular-nums shrink-0">
+              <span className="text-base font-black text-ink">{selectedTopics.length}</span>
+              <span className="text-[10px] text-inkMuted">/{tribunal.totalTopics}</span>
+            </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
-              Temas Estudiados (✓)
-            </span>
-            <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-2xl font-black text-salvia">{readyTopics.length}</span>
-              <span className="text-xs text-inkMuted">/ {tribunal.targetTopics} meta</span>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-2xs flex flex-col justify-center">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted truncate">
+                Estudiados (✓)
+              </span>
+              <div className="flex items-baseline gap-0.5 font-mono tabular-nums shrink-0">
+                <span className="text-base font-black text-salvia">{readyTopics.length}</span>
+                <span className="text-[10px] text-inkMuted">/{tribunal.targetTopics}</span>
+              </div>
             </div>
-            <div className="w-full bg-slate-100 rounded-full h-1.5 mt-2 overflow-hidden">
+            <div className="w-full bg-slate-100 rounded-full h-1 mt-1 overflow-hidden">
               <div
                 className="bg-salvia h-full rounded-full transition-all duration-300"
                 style={{ width: `${readyProgressPercent}%` }}
@@ -399,45 +444,69 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
             </div>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
-              Probabilidad de Bola
-            </span>
-            <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-2xl font-black text-slateBlue">{currentProbability}%</span>
-              <span className="text-[10px] text-inkMuted">actual</span>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Prob. de Bola
+              </span>
+              <span className="text-[10px] text-inkMuted block leading-tight">
+                Obj:{' '}
+                <strong className="text-salvia font-mono tabular-nums">{targetProbability}%</strong>
+              </span>
             </div>
-            <p className="text-[11px] text-inkMuted mt-1">
-              Objetivo final:{' '}
-              <strong className="text-salvia font-mono tabular-nums">{targetProbability}%</strong>
-            </p>
+            <span className="text-base font-black font-mono tabular-nums text-slateBlue shrink-0">
+              {currentProbability}%
+            </span>
           </div>
 
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-xs">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted block mb-1">
-              Sesiones Repaso
-            </span>
-            <div className="flex items-baseline gap-2 font-mono tabular-nums">
-              <span className="text-2xl font-black text-ink">{reviewSessionsCount}</span>
-              <span className="text-xs text-salvia font-semibold font-sans">↑ 4 esta semana</span>
+          <div className="bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 shadow-2xs flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-inkMuted block truncate">
+                Sesiones Repaso
+              </span>
+              <span className="text-[10px] text-inkMuted block leading-tight">
+                Racha: {streakDays}d
+              </span>
             </div>
-            <p className="text-[11px] text-inkMuted mt-1">Racha: {streakDays} días seguidos</p>
+            <span className="text-base font-black font-mono tabular-nums text-ink shrink-0">
+              {reviewSessionsCount}
+            </span>
           </div>
         </div>
 
         {/* Cuadrícula / Bloques de Carpetas por Tema */}
-        <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-xs space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2">
             <div>
               <h2 className="text-xs font-bold uppercase tracking-wider text-ink">
                 Temario y Progreso de Estudio
               </h2>
               <p className="text-[11px] text-inkMuted mt-0.5">
-                Los temas marcados en tu selección aparecen primero ordenados numéricamente. Pulsa el tic (✓) al completar un tema.
+                Los temas seleccionados aparecen primero. Pulsa (✓) al completar un tema o despliega la tarjeta para descargar.
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Botón global Recoger / Desplegar todos */}
+              <button
+                type="button"
+                onClick={handleToggleAllCards}
+                className="px-2.5 py-1 rounded-lg border border-slate-200 bg-paper hover:bg-slate-100 text-[11px] font-semibold text-ink flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                title={allFilteredExpanded ? 'Recoger todos los temas para ampliar la visión' : 'Desplegar todos los temas'}
+              >
+                {allFilteredExpanded ? (
+                  <>
+                    <ChevronsDownUp className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                    <span>Recoger todos</span>
+                  </>
+                ) : (
+                  <>
+                    <ChevronsUpDown className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                    <span>Desplegar todos</span>
+                  </>
+                )}
+              </button>
+
               {/* Selector de vista: Cuadrícula vs Bloques */}
               <div className="flex items-center gap-1 bg-paperDark p-1 rounded-lg border border-slate-200/70 text-[11px]">
                 <button
@@ -559,7 +628,25 @@ export const ScreenDashboard: React.FC<ScreenDashboardProps> = ({
             </div>
           )}
 
-          {filteredTopics.length === 0 ? (
+          {topics.length === 0 ? (
+            <div className="p-8 text-center bg-paper rounded-xl border border-dashed border-slate-300 space-y-2">
+              <p className="text-xs font-semibold text-ink">
+                Todavía no hay temas cargados en tu temario.
+              </p>
+              <p className="text-[11px] text-inkMuted">
+                Sube tu archivo JSON en 1. Diagnóstico para cargar todos los temas y ver tu progreso.
+              </p>
+              {onGoToDiagnostic && (
+                <button
+                  type="button"
+                  onClick={onGoToDiagnostic}
+                  className="px-3 py-1.5 rounded-md bg-slateBlue hover:bg-blue-900 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Ir a 1. Diagnóstico
+                </button>
+              )}
+            </div>
+          ) : filteredTopics.length === 0 ? (
             <div className="p-8 text-center bg-paper rounded-xl border border-dashed border-slate-300 space-y-2">
               <p className="text-xs font-semibold text-ink">
                 No hay temas que coincidan con tu filtro actual.

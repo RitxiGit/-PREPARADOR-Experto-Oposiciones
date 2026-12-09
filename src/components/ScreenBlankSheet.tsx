@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
-  BookmarkPlus,
   Check,
   CheckCircle2,
+  ChevronDown,
   Clock,
+  Download,
   FileDown,
   FileText,
   Headphones,
@@ -71,6 +72,8 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
   const [sessionLogged, setSessionLogged] = useState(false);
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
   const [docxExporting, setDocxExporting] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   const safeTopics = Array.isArray(topics) ? topics : [];
   const activeTopic =
@@ -104,6 +107,26 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     const timer = window.setTimeout(() => setSheetNotice(null), 5000);
     return () => window.clearTimeout(timer);
   }, [sheetNotice]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const handleOutside = (event: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(event.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setExportMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     if (!aiCompareError) return;
@@ -261,13 +284,15 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
     setSheetNotice('Borrador del folio en blanco guardado en este navegador.');
   };
 
-  const handleSaveIntoTopic = () => {
+  const handleUnifiedSave = () => {
     onSaveNow();
     if (onSaveToTopicVersion) {
       onSaveToTopicVersion(activeTopic.id, blankSheet.titleText, blankSheet.recallText);
-      setSheetNotice(`Guardado en el historial de versiones del Tema ${activeTopic.number}.`);
+      setSheetNotice(
+        `Borrador guardado en navegador y registrado en el historial del Tema ${activeTopic.number}.`
+      );
     } else {
-      setSheetNotice('Texto guardado correctamente.');
+      setSheetNotice('Borrador guardado correctamente en este navegador.');
     }
   };
 
@@ -395,18 +420,18 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
 
   return (
     <>
-      <section className="no-print space-y-4 pb-24 md:pb-0">
-        {/* Barra Superior de Concentración y Acciones */}
-        <div className="bg-white rounded-xl border border-slate-200 p-3.5 shadow-xs space-y-3">
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+      <section className="no-print space-y-3 pb-24 md:pb-0">
+        {/* Barra Superior Compacta: Tema + Cronómetro y Todas las Acciones en Una Sola Línea */}
+        <div className="bg-white rounded-xl border border-slate-200 p-2.5 sm:p-3 shadow-xs space-y-2">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0 flex-1">
               {blankSheet.isRunning && !blankSheet.isComparing ? (
-                <span className="w-2.5 h-2.5 rounded-full bg-amberAlert animate-pulse shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-amberAlert animate-pulse shrink-0" />
               ) : (
-                <span className="w-2.5 h-2.5 rounded-full bg-slateBlue shrink-0" />
+                <span className="w-2 h-2 rounded-full bg-slateBlue shrink-0" />
               )}
-              <span className="text-xs font-bold uppercase tracking-wider text-ink whitespace-nowrap">
-                Modo Reto: Folio en Blanco (Evocación Activa)
+              <span className="text-[11px] font-bold uppercase tracking-wider text-ink whitespace-nowrap">
+                Folio en Blanco
               </span>
               <select
                 value={activeTopic.id}
@@ -418,7 +443,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   onSwitchBlankSheetTopic(e.target.value);
                 }}
                 aria-label="Seleccionar tema para el reto"
-                className="text-xs font-medium text-ink bg-paper border border-slate-200 rounded-md px-2.5 py-1.5 max-w-full sm:max-w-xl truncate focus:outline-none focus:border-slateBlue cursor-pointer"
+                className="compact-select h-7 text-xs font-medium text-ink bg-paper border border-slate-200 rounded-md px-2 py-0.5 flex-1 min-w-0 max-w-xl truncate focus:outline-none focus:border-slateBlue cursor-pointer"
               >
                 {safeTopics.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -428,10 +453,10 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
               </select>
             </div>
 
-            <div className="flex items-center gap-2 flex-wrap shrink-0">
-              <div className="flex items-center gap-1.5 bg-paperDark border border-slate-300 px-3 py-1 rounded-lg">
-                <Clock className="w-4 h-4 text-slateBlue shrink-0" />
-                <span className="font-mono tabular-nums text-base font-extrabold text-slateBlue tracking-wider">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <div className="h-7 flex items-center gap-1 bg-paperDark border border-slate-300 px-2 rounded-md">
+                <Clock className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                <span className="font-mono tabular-nums text-xs font-extrabold text-slateBlue tracking-wider">
                   {formatTimer(blankSheet.remainingSeconds)}
                 </span>
               </div>
@@ -441,7 +466,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   <button
                     type="button"
                     onClick={() => onUpdateBlankSheet({ isRunning: !blankSheet.isRunning })}
-                    className="p-2 rounded-lg bg-paper border border-slate-200 hover:bg-slate-100 text-ink transition-colors"
+                    className="h-7 w-7 rounded-md bg-paper border border-slate-200 hover:bg-slate-100 text-ink inline-flex items-center justify-center transition-colors cursor-pointer"
                     aria-label={blankSheet.isRunning ? 'Pausar temporizador' : 'Iniciar temporizador'}
                     title={blankSheet.isRunning ? 'Pausar' : 'Iniciar'}
                   >
@@ -459,7 +484,7 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                         isRunning: false,
                       })
                     }
-                    className="p-2 rounded-lg bg-paper border border-slate-200 hover:bg-slate-100 text-inkMuted hover:text-ink transition-colors"
+                    className="h-7 w-7 rounded-md bg-paper border border-slate-200 hover:bg-slate-100 text-inkMuted hover:text-ink inline-flex items-center justify-center transition-colors cursor-pointer"
                     aria-label="Reiniciar temporizador a 30 minutos"
                     title="Reiniciar 30:00"
                   >
@@ -467,109 +492,126 @@ export const ScreenBlankSheet: React.FC<ScreenBlankSheetProps> = ({
                   </button>
                 </>
               )}
-
-              <button
-                type="button"
-                onClick={handleListenBlankSheet}
-                className={` px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer border ${
-                  speechReader.status === 'playing'
-                    ? 'bg-salvia text-white border-salvia shadow-xs'
-                    : speechReader.status === 'paused'
-                      ? 'bg-amberLight text-amber-900 border-amberAlert/40'
-                      : 'bg-slateBlueLight text-slateBlue border-slateBlue/30 hover:bg-blue-100'
-                }`}
-              >
-                {speechReader.status === 'playing' ? (
-                  <>
-                    <Volume2 className="w-3.5 h-3.5 animate-pulse shrink-0" />
-                    <span>Pausar audio</span>
-                  </>
-                ) : speechReader.status === 'paused' ? (
-                  <>
-                    <Play className="w-3.5 h-3.5 shrink-0" />
-                    <span>Reanudar audio</span>
-                  </>
-                ) : (
-                  <>
-                    <Headphones className="w-3.5 h-3.5 shrink-0" />
-                    <span>Leer en voz alta</span>
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={handleToggleCorrection}
-                className=" px-3.5 py-1.5 bg-salvia hover:bg-emerald-800 text-white rounded-lg text-xs font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer"
-              >
-                {blankSheet.isComparing ? 'Seguir Editando' : 'Finalizar y Comparar'}
-              </button>
             </div>
           </div>
 
-          {/* Barra de Edición, Guardado, Descarga e Impresión */}
-          <div className="pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {!blankSheet.isComparing && (
+          {/* Fila Única: Todos los botones de Folio en Blanco en la misma línea */}
+          <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[11px]">
+            {!blankSheet.isComparing && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleInsertExamTemplate}
+                  className="h-7 px-2 rounded-md bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <ListChecks className="w-3.5 h-3.5 text-slateBlue shrink-0" />
+                  <span>Insertar plantilla</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleClearSheet}
+                  className="h-7 px-2 rounded-md bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Limpiar folio</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={handleListenBlankSheet}
+              className={`h-7 px-2 rounded-md font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer border ${
+                speechReader.status === 'playing'
+                  ? 'bg-salvia text-white border-salvia shadow-xs'
+                  : speechReader.status === 'paused'
+                    ? 'bg-amberLight text-amber-900 border-amberAlert/40'
+                    : 'bg-slateBlueLight text-slateBlue border-slateBlue/30 hover:bg-blue-100'
+              }`}
+            >
+              {speechReader.status === 'playing' ? (
                 <>
-                  <button
-                    type="button"
-                    onClick={handleInsertExamTemplate}
-                    className=" px-2.5 py-1.5 rounded-lg bg-paperDark hover:bg-slate-200 border border-slate-200 text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <ListChecks className="w-3.5 h-3.5 text-slateBlue shrink-0" />
-                    <span>Insertar plantilla de examen</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleClearSheet}
-                    className=" px-2.5 py-1.5 rounded-lg bg-paper hover:bg-red-50 border border-slate-200 hover:border-red-200 text-inkMuted hover:text-red-700 font-semibold flex items-center gap-1 transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                    <span>Limpiar folio</span>
-                  </button>
+                  <Volume2 className="w-3.5 h-3.5 animate-pulse shrink-0" />
+                  <span>Pausar audio</span>
                 </>
+              ) : speechReader.status === 'paused' ? (
+                <>
+                  <Play className="w-3.5 h-3.5 shrink-0" />
+                  <span>Reanudar</span>
+                </>
+              ) : (
+                <>
+                  <Headphones className="w-3.5 h-3.5 shrink-0" />
+                  <span>Leer en voz alta</span>
+                </>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleUnifiedSave}
+              title="Guarda el borrador en tu navegador y añade una copia al historial de versiones del tema sin sobrescribir las Cajas 1 a 3"
+              className="h-7 px-2 rounded-md bg-salvia text-white hover:bg-emerald-800 font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5 shrink-0" />
+              <span>Guardar borrador y tema</span>
+            </button>
+
+            <div className="relative" ref={exportMenuRef}>
+              <button
+                type="button"
+                onClick={() => setExportMenuOpen((v) => !v)}
+                aria-expanded={exportMenuOpen}
+                aria-haspopup="menu"
+                title="Descargar el texto del Folio en Blanco en PDF o Word (.docx)"
+                className="h-7 px-2 rounded-md bg-slateBlue hover:bg-blue-900 text-white font-semibold inline-flex items-center gap-1 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>{docxExporting ? 'Generando...' : 'Descargar'}</span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+              </button>
+
+              {exportMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute left-0 sm:left-auto sm:right-0 top-full mt-1.5 w-52 max-w-[calc(100vw-2rem)] bg-white rounded-xl border border-slate-200 shadow-lg py-1 z-40"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      handleDownloadPdf();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 cursor-pointer"
+                  >
+                    <FileDown className="w-3.5 h-3.5 text-red-600 shrink-0" />
+                    <span>Descargar en PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={docxExporting}
+                    onClick={() => {
+                      setExportMenuOpen(false);
+                      void handleDownloadDocx();
+                    }}
+                    className="w-full px-3.5 py-2 text-left text-xs font-semibold text-ink hover:bg-paper flex items-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Descargar en Word (.docx)</span>
+                  </button>
+                </div>
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={handleSaveDraft}
-                className=" px-2.5 py-1.5 rounded-lg bg-salvia text-white hover:bg-emerald-800 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-              >
-                <Save className="w-3.5 h-3.5 shrink-0" />
-                <span>Guardar borrador</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleSaveIntoTopic}
-                className=" px-2.5 py-1.5 rounded-lg bg-slateBlueLight text-slateBlue border border-slateBlue/30 hover:bg-blue-100 font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5 shrink-0" />
-                <span>Guardar en Tema</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={docxExporting}
-                onClick={() => void handleDownloadDocx()}
-                className=" px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-paperDark text-ink font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-60 cursor-pointer"
-              >
-                <FileText className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                <span>{docxExporting ? 'Generando...' : 'Word (.docx)'}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                className=" px-2.5 py-1.5 rounded-lg bg-slateBlue hover:bg-blue-900 text-white font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-              >
-                <FileDown className="w-3.5 h-3.5 shrink-0" />
-                <span>Descargar PDF</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={handleToggleCorrection}
+              className="h-7 px-2.5 bg-salvia hover:bg-emerald-800 text-white rounded-md font-bold shadow-xs transition-colors whitespace-nowrap cursor-pointer ml-auto"
+            >
+              {blankSheet.isComparing ? 'Seguir Editando' : 'Finalizar y Comparar'}
+            </button>
           </div>
         </div>
 

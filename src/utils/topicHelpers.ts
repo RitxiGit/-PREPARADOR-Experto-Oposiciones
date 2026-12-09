@@ -876,41 +876,13 @@ function applyStructuralMaquetacion(wrapper: HTMLElement, doc: Document): void {
     }
   }
 
-  // 2. Group initial outlines after "siguiente esquema:" or standalone author quotes into <blockquote>
+  // 2. Wrap only standalone author quotes in «...» into <blockquote> (never wrap numbered topic outlines)
   const nodesAfterEnum = Array.from(wrapper.children) as HTMLElement[];
   for (let i = 0; i < nodesAfterEnum.length; i += 1) {
     const el = nodesAfterEnum[i];
     if (!el.parentNode || el.tagName.toUpperCase() !== 'P') continue;
     const plain = (el.textContent ?? '').replace(/\s+/g, ' ').trim();
 
-    if (
-      /(?:siguiente\s+(?:esquema|índice|guion|estructura)|estructura\s+del\s+tema|esquema\s+de(?:l)?\s+(?:tema|desarrollo))\s*:?\s*$/i.test(
-        plain
-      )
-    ) {
-      const outlineNodes: HTMLElement[] = [];
-      let j = i + 1;
-      while (j < nodesAfterEnum.length) {
-        const nextEl = nodesAfterEnum[j];
-        const nextTag = nextEl.tagName.toUpperCase();
-        const nextPlain = (nextEl.textContent ?? '').replace(/\s+/g, ' ').trim();
-        if (nextTag === 'P' && OUTLINE_ITEM_START_RE.test(nextPlain)) {
-          outlineNodes.push(nextEl);
-          j += 1;
-        } else {
-          break;
-        }
-      }
-      if (outlineNodes.length >= 2) {
-        const bq = doc.createElement('blockquote');
-        wrapper.insertBefore(bq, outlineNodes[0]);
-        outlineNodes.forEach((on) => bq.appendChild(on));
-        i = j - 1;
-        continue;
-      }
-    }
-
-    // Standalone short quote in «...»
     if (/^«[^»]{20,320}»(?:\s*\([^)]{2,60}\))?\.?$/.test(plain)) {
       const bq = doc.createElement('blockquote');
       wrapper.insertBefore(bq, el);
@@ -1358,15 +1330,164 @@ function rejoinBrokenHtmlBlocks(wrapper: HTMLElement, doc: Document): void {
   wrapper.normalize();
 }
 
-export function cleanTopicContentArtifacts(raw: string): string {
+const STANDALONE_SECTION_ARTIFACT_RE =
+  /^(?:===?\s*)?(?:CAJA\s*[1-4](?:\s+[^\n]{1,75}|\s*[:.\-–—][^\n]*)?|\[\s*CAJA\s*\d[^\]]*\]|(?:\d+(?:\.\d+)*\.?\s*)?(?:INTRODUCCI[OÓ]N(?:\s+(?:FIJA|REUTILIZABLE|GENERAL|Y\s+CONTEXTO)(?:\s*\([^)]*\))?)?|DESARROLLO(?:\s+(?:CIENT[IÍ]FICO|DEL\s+TEMA|Y\s+N[UÚ]CLEO\s+CIENT[IÍ]FICO|Y\s+EP[IÍ]GRAFES(?:\s+FUNDAMENTALES)?)(?:\s*\([^)]*\))?)?|CONCLUSI[OÓ]N(?:\s+(?:FIJA|Y\s+TRASPOSICI[OÓ]N\s+DID[AÁ]CTICA(?:\s+EN\s+NAVARRA)?)(?:\s*\([^)]*\))?)?|MARCO\s+EPISTEMOL[OÓ]GICO\s+Y\s+CURRICULAR\s+EN\s+NAVARRA|DESARROLLO\s+CIENT[IÍ]FICO\s+Y\s+EP[IÍ]GRAFES\s+FUNDAMENTALES|TRASPOSICI[OÓ]N\s+DID[AÁ]CTICA\s+Y\s+CONCLUSI[OÓ]N(?:\s*\([^)]*\))?|ACTIVIDADES\s+HUMANAS))(?:\s*===?)?\s*:?\s*$/i;
+
+const LEADING_BOX_PREFIX_RE =
+  /^(?:(?:===?\s*)?CAJA\s*[1-4]\s*(?:\([^)]*\))?\s*(?:(?:INTRODUCCI[OÓ]N|DESARROLLO|CONCLUSI[OÓ]N)\s*)?[:.\-–—]+\s*|(?:INTRODUCCI[OÓ]N|DESARROLLO|CONCLUSI[OÓ]N|ACTIVIDADES\s+HUMANAS)\s*[:.\-–—]+\s*)/i;
+
+function isArtifactHeadingOrLabel(plainText: string): boolean {
+  const clean = plainText.replace(/\s+/g, ' ').trim();
+  if (!clean) return true;
+  if (ARTIFACT_STANDALONE_PAGE_NUM_RE.test(clean)) return true;
+  return STANDALONE_SECTION_ARTIFACT_RE.test(clean);
+}
+
+export function stripJsonBoxArtifactLabels(raw: string): string {
   if (typeof raw !== 'string' || !raw.trim()) return '';
 
+  let text = raw
+    .replace(/<(h[1-6]|p|div|li)[^>]*>\s*(?:<strong[^>]*>|<b[^>]*>|<span[^>]*>|\s)*(?:===?\s*)?(?:CAJA\s*[1-4](?:\s+[^<\n]{1,75}|\s*[:.\-–—][^<]*)?|\[\s*CAJA\s*\d[^\]]*\]|(?:\d+(?:\.\d+)*\.?\s*)?(?:INTRODUCCI[OÓ]N(?:\s+(?:FIJA|REUTILIZABLE|GENERAL|Y\s+CONTEXTO)(?:\s*\([^)]*\))?)?|DESARROLLO(?:\s+(?:CIENT[IÍ]FICO|DEL\s+TEMA|Y\s+N[UÚ]CLEO\s+CIENT[IÍ]FICO|Y\s+EP[IÍ]GRAFES(?:\s+FUNDAMENTALES)?)(?:\s*\([^)]*\))?)?|CONCLUSI[OÓ]N(?:\s+(?:FIJA|Y\s+TRASPOSICI[OÓ]N\s+DID[AÁ]CTICA(?:\s+EN\s+NAVARRA)?)(?:\s*\([^)]*\))?)?|MARCO\s+EPISTEMOL[OÓ]GICO\s+Y\s+CURRICULAR\s+EN\s+NAVARRA|DESARROLLO\s+CIENT[IÍ]FICO\s+Y\s+EP[IÍ]GRAFES\s+FUNDAMENTALES|TRASPOSICI[OÓ]N\s+DID[AÁ]CTICA\s+Y\s+CONCLUSI[OÓ]N(?:\s*\([^)]*\))?|ACTIVIDADES\s+HUMANAS))(?:\s*===?)?\s*:?(?:\s*<\/strong>|\s*<\/b>|\s*<\/span>|\s)*<\/\1>/gi, '')
+    .replace(/(<(?:p|div|li)[^>]*>(?:\s*<(?:strong|b|span)[^>]*>)*)\s*(?:(?:===?\s*)?CAJA\s*[1-4]\s*(?:\([^)]*\))?\s*(?:(?:INTRODUCCI[OÓ]N|DESARROLLO|CONCLUSI[OÓ]N)\s*)?[:.\-–—]+\s*|(?:INTRODUCCI[OÓ]N|DESARROLLO|CONCLUSI[OÓ]N|ACTIVIDADES\s+HUMANAS)\s*[:.\-–—]+\s*)/gi, '$1')
+    .replace(/\[\s*CAJA\s*\d[^\]]*\]/gi, '');
+
+  text = text
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .filter((line) => {
+      const plain = line.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!plain) return true;
+      return !STANDALONE_SECTION_ARTIFACT_RE.test(plain);
+    })
+    .map((line) => {
+      if (/<[a-z][\s\S]*>/i.test(line)) return line;
+      return line.replace(LEADING_BOX_PREFIX_RE, '');
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+
+  return text;
+}
+
+function normalizeTextForDedup(raw: string): string {
+  return stripHtmlToPlainText(raw ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function removeDuplicateBodyBlocksFromBox(
+  boxHtml: string,
+  bodyNormBlocks: Set<string>,
+  fullBodyNorm: string
+): string {
+  const normBox = normalizeTextForDedup(boxHtml);
+  if (!normBox) return '';
+  if (fullBodyNorm && normBox === fullBodyNorm) return '';
+
+  if (typeof DOMParser === 'undefined') {
+    return fullBodyNorm && normBox.includes(fullBodyNorm) && fullBodyNorm.length >= 40 ? '' : boxHtml;
+  }
+
+  const doc = new DOMParser().parseFromString(`<div>${boxHtml}</div>`, 'text/html');
+  const root = doc.body.firstElementChild as HTMLElement | null;
+  if (!root) return boxHtml;
+
+  const keptNodes: HTMLElement[] = [];
+  Array.from(root.children).forEach((child) => {
+    const el = child as HTMLElement;
+    const normEl = normalizeTextForDedup(el.textContent ?? '');
+    if (!normEl) return;
+    if (bodyNormBlocks.has(normEl) && normEl.length >= 25) {
+      return;
+    }
+    keptNodes.push(el);
+  });
+
+  if (keptNodes.length === 0) return '';
+  if (keptNodes.length === root.children.length) return boxHtml;
+  return keptNodes.map((n) => n.outerHTML).join('');
+}
+
+export function deduplicateTopicBoxes(boxes: {
+  intro: string;
+  body: string;
+  conclusion: string;
+}): { intro: string; body: string; conclusion: string } {
+  const cleanIntro = (boxes.intro ?? '').trim();
+  const cleanBody = (boxes.body ?? '').trim();
+  const cleanConclusion = (boxes.conclusion ?? '').trim();
+
+  const normIntro = normalizeTextForDedup(cleanIntro);
+  const normBody = normalizeTextForDedup(cleanBody);
+  const normConc = normalizeTextForDedup(cleanConclusion);
+
+  let nextIntro = cleanIntro;
+  let nextBody = cleanBody;
+  let nextConclusion = cleanConclusion;
+
+  const bodyBlocks = new Set<string>();
+  if (typeof DOMParser !== 'undefined' && cleanBody) {
+    const doc = new DOMParser().parseFromString(`<div>${cleanBody}</div>`, 'text/html');
+    const root = doc.body.firstElementChild;
+    if (root) {
+      Array.from(root.children).forEach((child) => {
+        const nb = normalizeTextForDedup(child.textContent ?? '');
+        if (nb.length >= 25) bodyBlocks.add(nb);
+      });
+    }
+  }
+
+  if (normBody && normIntro) {
+    if (normIntro === normBody) {
+      nextIntro = '';
+    } else if (normIntro.includes(normBody) && normBody.length >= 40) {
+      nextIntro = removeDuplicateBodyBlocksFromBox(cleanIntro, bodyBlocks, normBody);
+    } else if (bodyBlocks.size > 0) {
+      nextIntro = removeDuplicateBodyBlocksFromBox(cleanIntro, bodyBlocks, normBody);
+    }
+  }
+
+  const nextNormIntro = normalizeTextForDedup(nextIntro);
+
+  if (normConc) {
+    if (normBody && normConc === normBody) {
+      nextConclusion = '';
+    } else if (nextNormIntro && normConc === nextNormIntro) {
+      nextConclusion = '';
+    } else if (normBody && normConc.includes(normBody) && normBody.length >= 40) {
+      nextConclusion = removeDuplicateBodyBlocksFromBox(cleanConclusion, bodyBlocks, normBody);
+    } else if (bodyBlocks.size > 0) {
+      nextConclusion = removeDuplicateBodyBlocksFromBox(cleanConclusion, bodyBlocks, normBody);
+    }
+  }
+
+  if (!normBody && nextNormIntro && normConc && nextNormIntro === normConc) {
+    nextConclusion = '';
+  }
+
+  return {
+    intro: nextIntro,
+    body: nextBody,
+    conclusion: nextConclusion,
+  };
+}
+
+export function cleanTopicContentArtifacts(raw: string): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  const preCleaned = stripJsonBoxArtifactLabels(raw);
+  if (!preCleaned.trim()) return '';
+
   const isHtml = /<\/?(p|div|br|b|strong|i|em|u|h[1-6]|ul|ol|li|span|blockquote|table|thead|tbody|tr|th|td)\b/i.test(
-    raw
+    preCleaned
   );
 
   if (!isHtml || typeof DOMParser === 'undefined') {
-    const normalized = raw.replace(/\r\n/g, '\n');
+    const normalized = preCleaned.replace(/\r\n/g, '\n');
     const rawLines = normalized.split('\n');
     const needsHtmlConversion =
       ARTIFACT_BROKEN_ICON_RE.test(normalized) ||
@@ -1386,8 +1507,8 @@ export function cleanTopicContentArtifacts(raw: string): string {
     // Reset stateful global regex
     ARTIFACT_BROKEN_ICON_RE.lastIndex = 0;
 
-    if (!needsHtmlConversion && !raw.includes('\n')) {
-      return highlightImportantTermsInHtml(raw.trim());
+    if (!needsHtmlConversion && !preCleaned.includes('\n')) {
+      return highlightImportantTermsInHtml(preCleaned.trim());
     }
 
     const parts: string[] = [];
@@ -1440,7 +1561,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
       }
 
       const plain = stripBrokenIcons(trimmed).replace(/\s+/g, ' ').trim();
-      if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) {
+      if (isArtifactHeadingOrLabel(plain)) {
         continue;
       }
 
@@ -1499,7 +1620,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
     flushLists();
 
     const plainHtml =
-      parts.length > 0 ? parts.join('') : `<p>${escapeHtmlBasic(paraBuf || raw.trim())}</p>`;
+      parts.length > 0 ? parts.join('') : `<p>${escapeHtmlBasic(paraBuf || preCleaned.trim())}</p>`;
     if (typeof DOMParser === 'undefined') {
       return highlightImportantTermsInHtml(plainHtml);
     }
@@ -1513,9 +1634,9 @@ export function cleanTopicContentArtifacts(raw: string): string {
     return highlightImportantTermsInHtml(plainWrapper.innerHTML);
   }
 
-  const doc = new DOMParser().parseFromString(`<div>${raw}</div>`, 'text/html');
+  const doc = new DOMParser().parseFromString(`<div>${preCleaned}</div>`, 'text/html');
   const root = doc.body.firstElementChild as HTMLElement | null;
-  if (!root) return raw;
+  if (!root) return preCleaned;
 
   const outDoc = doc;
   const wrapper = outDoc.createElement('div');
@@ -1576,7 +1697,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
         continue;
       }
       const plain = stripBrokenIcons(trimmed).replace(/\s+/g, ' ').trim();
-      if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) continue;
+      if (isArtifactHeadingOrLabel(plain)) continue;
 
       const bulletMatch = trimmed.match(ARTIFACT_BULLET_LINE_RE);
       if (bulletMatch) {
@@ -1644,7 +1765,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
       clone.querySelectorAll('br').forEach((br) => br.replaceWith(outDoc.createTextNode(' ')));
       stripBrokenIconsFromElementTree(clone);
       const plain = (clone.textContent ?? '').replace(/\s+/g, ' ').trim();
-      if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) return;
+      if (isArtifactHeadingOrLabel(plain)) return;
       const headingEl = outDoc.createElement(tag === 'H4' ? 'h4' : 'h3');
       headingEl.innerHTML = clone.innerHTML.replace(/\r?\n/g, ' ').trim();
       wrapper.appendChild(headingEl);
@@ -1657,7 +1778,18 @@ export function cleanTopicContentArtifacts(raw: string): string {
       stripBrokenIconsFromElementTree(clone);
       const plain = (clone.textContent ?? '').replace(/\s+/g, ' ').trim();
       if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) return;
-      const bq = outDoc.createElement('blockquote');
+
+      const hasOutlineContent =
+        OUTLINE_ITEM_START_RE.test(plain) ||
+        Boolean(splitInlineOutlineText(plain)) ||
+        Array.from(clone.querySelectorAll('p, div, li')).some((child) =>
+          OUTLINE_ITEM_START_RE.test((child.textContent ?? '').replace(/\s+/g, ' ').trim())
+        );
+
+      const targetContainer: HTMLElement = hasOutlineContent
+        ? wrapper
+        : outDoc.createElement('blockquote');
+
       const innerRaw = clone.innerHTML;
       if (/<(p|ul|ol|li)\b/i.test(innerRaw)) {
         Array.from(clone.childNodes).forEach((child) => {
@@ -1669,25 +1801,45 @@ export function cleanTopicContentArtifacts(raw: string): string {
               if (!pPlain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(pPlain)) return;
               const splitItems = splitInlineOutlineText(pPlain);
               if (splitItems) {
-                splitItems.forEach((it) => appendOutlineOrProseToDom(bq, outDoc, it, true));
+                splitItems.forEach((it) =>
+                  appendOutlineOrProseToDom(targetContainer, outDoc, it, true)
+                );
+                return;
+              }
+              if (hasOutlineContent) {
+                appendOutlineOrProseToDom(
+                  targetContainer,
+                  outDoc,
+                  pPlain,
+                  OUTLINE_ITEM_START_RE.test(pPlain)
+                );
                 return;
               }
             }
           }
-          bq.appendChild(child.cloneNode(true));
+          targetContainer.appendChild(child.cloneNode(true));
         });
       } else {
         const splitItems = splitInlineOutlineText(plain);
         if (splitItems) {
-          splitItems.forEach((it) => appendOutlineOrProseToDom(bq, outDoc, it, true));
+          splitItems.forEach((it) =>
+            appendOutlineOrProseToDom(targetContainer, outDoc, it, true)
+          );
+        } else if (hasOutlineContent) {
+          appendOutlineOrProseToDom(
+            targetContainer,
+            outDoc,
+            plain,
+            OUTLINE_ITEM_START_RE.test(plain)
+          );
         } else {
           const p = outDoc.createElement('p');
           p.innerHTML = innerRaw.replace(/<br\s*\/?>/gi, ' ').trim();
-          bq.appendChild(p);
+          targetContainer.appendChild(p);
         }
       }
-      if ((bq.textContent ?? '').trim()) {
-        wrapper.appendChild(bq);
+      if (!hasOutlineContent && (targetContainer.textContent ?? '').trim()) {
+        wrapper.appendChild(targetContainer);
       }
       return;
     }
@@ -1770,7 +1922,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
           })();
           const plainSeg = stripBrokenIcons(plainSegRaw).replace(/\s+/g, ' ').trim();
 
-          if (!plainSeg || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plainSeg)) {
+          if (isArtifactHeadingOrLabel(plainSeg)) {
             continue;
           }
 
@@ -1832,7 +1984,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
 
       const rawText = (el.textContent ?? '').replace(/\u00A0/g, ' ').trim();
       const plain = stripBrokenIcons(rawText).replace(/\s+/g, ' ').trim();
-      if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) {
+      if (isArtifactHeadingOrLabel(plain)) {
         return;
       }
 
@@ -1886,7 +2038,7 @@ export function cleanTopicContentArtifacts(raw: string): string {
     const clone = el.cloneNode(true) as HTMLElement;
     stripBrokenIconsFromElementTree(clone);
     const plain = decodeAndStripHtmlSegment(outDoc, clone.innerHTML);
-    if (!plain || ARTIFACT_STANDALONE_PAGE_NUM_RE.test(plain)) return;
+    if (isArtifactHeadingOrLabel(plain)) return;
     closeLists();
     const p = outDoc.createElement('p');
     p.appendChild(clone);
