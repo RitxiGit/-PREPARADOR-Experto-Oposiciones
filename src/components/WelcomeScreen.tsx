@@ -52,30 +52,30 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <div className="w-10 h-10 rounded-xl overflow-hidden flex items-center justify-center shrink-0">
             <img
               src="./logoEdu.png"
-              alt="Logo OpoNavarra"
+              alt="Logo OpIA"
               className="w-full h-full object-contain"
             />
           </div>
           <div>
             <div className="flex items-center gap-1.5">
-              <span className="font-bold text-lg tracking-tight text-ink">OpoNavarra</span>
+              <span className="font-bold text-lg tracking-tight text-ink">OpIA</span>
               <span className="text-[11px] font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-inkMuted">
                 Studio
               </span>
             </div>
             <p className="text-xs text-inkMuted mt-0.5">
-              {specialtyLabel} · Cuaderno Estratégico de Oposiciones
+              Cuaderno Estratégico de Oposiciones
             </p>
           </div>
         </div>
 
-        {/* Qué supone OpoNavarra */}
+        {/* Qué supone OpIA */}
         <div className="border-t border-slate-200 pt-4 space-y-2">
           <h1 className="text-base sm:text-lg font-bold text-ink tracking-tight">
-            ¿Qué es OpoNavarra?
+            ¿Qué es OpIA?
           </h1>
           <p className="text-xs text-inkMuted leading-relaxed">
-            OpoNavarra es tu espacio personal de preparación para las oposiciones docentes en Navarra. Reúne en un solo cuaderno el cálculo real de probabilidades ante el tribunal, la planificación por sinergias 2×1, la redacción modular alineada con la normativa foral vigente y el entrenamiento cronometrado en Folio en Blanco.
+            OpIA es tu espacio personal de preparación para las oposiciones. Reúne en un solo cuaderno el cálculo real de probabilidades ante el tribunal, la planificación por sinergias 2×1, la redacción modular alineada con la normativa foral vigente y el entrenamiento cronometrado en Folio en Blanco.
           </p>
 
           <div className="grid grid-cols-2 gap-1.5 pt-1 text-[11px] text-ink">

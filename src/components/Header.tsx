@@ -102,14 +102,14 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5">
                 <span className="font-bold text-sm sm:text-base tracking-tight text-ink whitespace-nowrap">
-                  OpoNavarra
+                  OpIA
                 </span>
                 <span className="text-[11px] sm:text-xs font-semibold px-1.5 py-0.5 rounded bg-slate-200/80 text-inkMuted whitespace-nowrap">
                   Studio
                 </span>
               </div>
               <p className="text-[10.5px] sm:text-[11px] text-inkMuted leading-none mt-0.5 truncate">
-                Geografía e Historia (Secundaria) · Cuaderno de Rendimiento
+                Cuaderno Estratégico de Oposiciones
               </p>
             </div>
           </button>
